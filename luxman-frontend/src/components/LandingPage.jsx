@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ArrowLeft,
   RotateCcw,
+  ZoomIn,
 } from 'lucide-react';
 import './LandingPage.css';
 import { URL_BASE } from '../api';
@@ -31,11 +32,11 @@ const DATOS_CONTACTO = {
 const URL_MAPA =
   'https://www.google.com/maps?q=Av.+Guadiana+203,+Valle+de+Arag%C3%B3n+3a+Secc,+55280+Ecatepec+de+Morelos,+M%C3%A9x.&output=embed';
 
-// Categorías y rutas fotográficas reales restauradas del catálogo original de Luxman
+// Clasificación exacta verificada en Git de las 20 fotografías reales en las 6 categorías originales
 const CATEGORIAS_CARRUSEL = [
   {
     titulo: 'Marmitas Industriales',
-    material: 'Acero Grado 304 y 316',
+    aleacion: 'AISI 304 / 316',
     equipo_chatbot: 'Marmita',
     descripcion:
       'Sistemas diseñados para cocción uniforme, mezclado dinámico y calentamiento controlado en la industria agroalimentaria y química.',
@@ -43,7 +44,7 @@ const CATEGORIAS_CARRUSEL = [
   },
   {
     titulo: 'Reactores Químicos',
-    material: 'Acero Grado 316L',
+    aleacion: 'AISI 316L',
     equipo_chatbot: 'Reactor/Biorreactor',
     descripcion:
       'Construcción de alta resistencia para trabajar con presión y temperatura extremas, bajo estrictos estándares de seguridad.',
@@ -51,7 +52,7 @@ const CATEGORIAS_CARRUSEL = [
   },
   {
     titulo: 'Mezcladoras de Doble Listón',
-    material: 'Acero Grado 304',
+    aleacion: 'AISI 304',
     equipo_chatbot: 'Otro',
     descripcion:
       'Homogeneización rápida y continua para mezclas sólidas y polvos secos, minimizando tiempos de producción.',
@@ -65,7 +66,7 @@ const CATEGORIAS_CARRUSEL = [
   },
   {
     titulo: 'Tanques de Proceso y Almacén',
-    material: 'Acero Grado 304 y 316',
+    aleacion: 'AISI 304 / 316',
     equipo_chatbot: 'Tanque de almacenamiento',
     descripcion:
       'Acabados sanitarios pulidos espejo que previenen la acumulación bacteriana y facilitan protocolos de limpieza CIP.',
@@ -78,7 +79,7 @@ const CATEGORIAS_CARRUSEL = [
   },
   {
     titulo: 'Tanques Enchaquetados',
-    material: 'Acero Grado 304 y 316',
+    aleacion: 'AISI 304 / 316',
     equipo_chatbot: 'Tanque enchaquetado con agitación',
     descripcion:
       'Aislamiento térmico y chaqueta externa para recirculación de vapor o salmuera, ideal para fermentación y enfriamiento.',
@@ -86,7 +87,7 @@ const CATEGORIAS_CARRUSEL = [
   },
   {
     titulo: 'Agitadores Industriales',
-    material: 'Acero Grado 316',
+    aleacion: 'AISI 316',
     equipo_chatbot: 'Tanque enchaquetado con agitación',
     descripcion:
       'Impulsores tipo turbina, áncora o hélice marina, calibrados según la viscosidad y reología de tu formulación.',
@@ -634,9 +635,9 @@ function VentanaAsistenteBlanca({
 function LandingPage() {
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
 
-  // Estado del Carrusel de Equipos por Categoría
+  // Estado del Showcase Multi-Tarjeta y Lightbox del Catálogo
   const [indiceCategoriaActiva, setIndiceCategoriaActiva] = useState(0);
-  const [indiceImagenActiva, setIndiceImagenActiva] = useState(0);
+  const [indiceLightbox, setIndiceLightbox] = useState(null);
 
   // Estado de Especialización Sectorial
   const [indiceSectorActivo, setIndiceSectorActivo] = useState(0);
@@ -665,33 +666,60 @@ function LandingPage() {
   const [resultadoRastreo, setResultadoRastreo] = useState(null);
   const [errorRastreo, setErrorRastreo] = useState('');
 
+  const pistaShowcaseRef = useRef(null);
   const seccionCotizarRef = useRef(null);
   const inputFolioRef = useRef(null);
 
-  const categoriaCarruselActual =
+  const categoriaActiva =
     CATEGORIAS_CARRUSEL[indiceCategoriaActiva] || CATEGORIAS_CARRUSEL[0];
-  const imagenesCategoria = categoriaCarruselActual.imagenes;
-  const indiceFotoSeguro =
-    indiceImagenActiva < imagenesCategoria.length ? indiceImagenActiva : 0;
+  const imagenesCategoria = categoriaActiva.imagenes;
 
   const sectorActualObj = SECTORES_INDUSTRIALES[indiceSectorActivo] || SECTORES_INDUSTRIALES[0];
 
-  const seleccionarCategoriaCarrusel = (nuevoIndice) => {
+  const seleccionarCategoriaCatalogo = (nuevoIndice) => {
     setIndiceCategoriaActiva(nuevoIndice);
-    setIndiceImagenActiva(0);
+    setIndiceLightbox(null);
+    if (pistaShowcaseRef.current) {
+      pistaShowcaseRef.current.scrollTo({ left: 0, behavior: 'smooth' });
+    }
   };
 
-  const irFotoAnterior = () => {
-    setIndiceImagenActiva((prev) =>
-      prev <= 0 ? imagenesCategoria.length - 1 : prev - 1
+  const deslizarShowcaseHorizontal = (direccion) => {
+    if (!pistaShowcaseRef.current) return;
+    const desplazamiento = Math.max(300, Math.round(pistaShowcaseRef.current.clientWidth * 0.72));
+    pistaShowcaseRef.current.scrollBy({
+      left: direccion * desplazamiento,
+      behavior: 'smooth',
+    });
+  };
+
+  const irLightboxAnterior = () => {
+    setIndiceLightbox((prev) =>
+      prev === null ? null : prev <= 0 ? imagenesCategoria.length - 1 : prev - 1
     );
   };
 
-  const irFotoSiguiente = () => {
-    setIndiceImagenActiva((prev) =>
-      prev >= imagenesCategoria.length - 1 ? 0 : prev + 1
+  const irLightboxSiguiente = () => {
+    setIndiceLightbox((prev) =>
+      prev === null ? null : prev >= imagenesCategoria.length - 1 ? 0 : prev + 1
     );
   };
+
+  // Soporte de teclado para el visor Lightbox (Escape, flecha izquierda y derecha)
+  useEffect(() => {
+    if (indiceLightbox === null) return undefined;
+    const manejarTeclado = (e) => {
+      if (e.key === 'Escape') setIndiceLightbox(null);
+      if (e.key === 'ArrowLeft' && imagenesCategoria.length > 1) {
+        setIndiceLightbox((prev) => (prev <= 0 ? imagenesCategoria.length - 1 : prev - 1));
+      }
+      if (e.key === 'ArrowRight' && imagenesCategoria.length > 1) {
+        setIndiceLightbox((prev) => (prev >= imagenesCategoria.length - 1 ? 0 : prev + 1));
+      }
+    };
+    window.addEventListener('keydown', manejarTeclado);
+    return () => window.removeEventListener('keydown', manejarTeclado);
+  }, [indiceLightbox, imagenesCategoria.length]);
 
   const desplazarASeccion = (idElemento) => {
     setMenuMovilAbierto(false);
@@ -704,6 +732,7 @@ function LandingPage() {
   const iniciarCotizacionConContexto = ({ sector, equipo } = {}) => {
     setMenuMovilAbierto(false);
     setWidgetFlotanteAbierto(false);
+    setIndiceLightbox(null);
 
     if (estadoEnvioChat === 'exito') {
       setEstadoEnvioChat('inicial');
@@ -842,6 +871,15 @@ function LandingPage() {
   const indiceEtapaRastreo = resultadoRastreo
     ? ETAPAS_RASTREO.indexOf(resultadoRastreo.etapa_fabricacion)
     : -1;
+
+  const claseCantidadShowcase =
+    imagenesCategoria.length === 1
+      ? 'lx-count-1'
+      : imagenesCategoria.length <= 3
+      ? 'lx-count-3'
+      : imagenesCategoria.length === 4
+      ? 'lx-count-4'
+      : 'lx-count-many';
 
   return (
     <div className="lx-landing">
@@ -1017,7 +1055,6 @@ function LandingPage() {
             </div>
           </div>
 
-          {/* Franja horizontal minimalista con 3 datos técnicos clave separados por líneas verticales */}
           <div className="lx-hero-specs-strip">
             <div className="lx-hero-spec-item">
               <span className="lx-hero-spec-title">AISI 304 / 316L</span>
@@ -1035,103 +1072,105 @@ function LandingPage() {
         </div>
       </section>
 
-      {/* ===== 3. CARRUSEL EDITORIAL DE IMÁGENES POR CATEGORÍA (FONDO BLANCO PURO #FFFFFF) ===== */}
+      {/* ===== 3. CATÁLOGO DE EQUIPOS FABRICADOS — SHOWCASE MULTI-TARJETA (#FFFFFF) ===== */}
       <section id="galeria-equipos" className="lx-band-white">
         <div className="container">
-          <div className="lx-gallery-header">
+          <div className="lx-showcase-header text-center">
             <h2 className="lx-title-dark mb-3">Catálogo de Equipos Fabricados</h2>
 
-            {/* Selector limpio de categorías con línea inferior activa en azul marino #0A1628 */}
-            <div className="lx-cat-tabs" role="tablist" aria-label="Categorías de equipos">
-              {CATEGORIAS_CARRUSEL.map((cat, idx) => {
-                const activa = idx === indiceCategoriaActiva;
-                return (
-                  <button
-                    key={cat.titulo}
-                    type="button"
-                    role="tab"
-                    aria-selected={activa}
-                    onClick={() => seleccionarCategoriaCarrusel(idx)}
-                    className={`lx-cat-tab ${activa ? 'activa' : ''}`}
-                  >
-                    {cat.titulo}
-                  </button>
-                );
-              })}
+            {/* Barra limpia centrada estilo Bootstrap nav-underline sin scroll vertical */}
+            <div className="lx-showcase-nav-wrap">
+              <nav
+                className="nav nav-underline lx-showcase-nav"
+                role="tablist"
+                aria-label="Categorías de equipos fabricados"
+              >
+                {CATEGORIAS_CARRUSEL.map((cat, idx) => {
+                  const activa = idx === indiceCategoriaActiva;
+                  return (
+                    <button
+                      key={cat.titulo}
+                      type="button"
+                      role="tab"
+                      aria-selected={activa}
+                      onClick={() => seleccionarCategoriaCatalogo(idx)}
+                      className={`nav-link lx-showcase-tab ${activa ? 'active' : ''}`}
+                    >
+                      {cat.titulo}
+                    </button>
+                  );
+                })}
+              </nav>
             </div>
+
+            <p className="lx-showcase-lead mx-auto mb-0">{categoriaActiva.descripcion}</p>
           </div>
 
-          <div className="lx-gallery-frame">
-            <div className="lx-gallery-stage">
-              <img
-                key={imagenesCategoria[indiceFotoSeguro]}
-                src={imagenesCategoria[indiceFotoSeguro]}
-                alt={`${categoriaCarruselActual.titulo} — Fotografía ${indiceFotoSeguro + 1}`}
-                className="lx-gallery-image"
-              />
+          {/* Galería Multi-Tarjeta Redondeada con Desfase Editorial y Controles Flotantes */}
+          <div className="lx-showcase-outer">
+            {imagenesCategoria.length > 3 && (
+              <button
+                type="button"
+                onClick={() => deslizarShowcaseHorizontal(-1)}
+                className="lx-showcase-float-btn lx-float-left"
+                aria-label="Deslizar equipos hacia la izquierda"
+              >
+                <ChevronLeft size={20} strokeWidth={2.2} />
+              </button>
+            )}
 
-              {imagenesCategoria.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={irFotoAnterior}
-                    className="lx-gallery-nav lx-gallery-prev"
-                    aria-label="Fotografía anterior"
-                  >
-                    <ChevronLeft size={19} strokeWidth={2} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={irFotoSiguiente}
-                    className="lx-gallery-nav lx-gallery-next"
-                    aria-label="Fotografía siguiente"
-                  >
-                    <ChevronRight size={19} strokeWidth={2} />
-                  </button>
-                </>
-              )}
-            </div>
-
-            <div className="lx-gallery-caption">
-              <div className="lx-gallery-caption-main">
-                <div className="lx-gallery-caption-top">
-                  <h3 className="lx-gallery-title mb-0">{categoriaCarruselActual.titulo}</h3>
-                  <span className="lx-gallery-material">{categoriaCarruselActual.material}</span>
-                </div>
-                <p className="lx-gallery-desc mb-0">{categoriaCarruselActual.descripcion}</p>
-              </div>
-
-              <div className="lx-gallery-caption-meta">
-                {imagenesCategoria.length > 1 && (
-                  <div className="lx-gallery-indicators">
-                    {imagenesCategoria.map((ruta, i) => (
-                      <button
-                        key={ruta}
-                        type="button"
-                        onClick={() => setIndiceImagenActiva(i)}
-                        className={`lx-gallery-bar ${i === indiceFotoSeguro ? 'activa' : ''}`}
-                        aria-label={`Ver fotografía ${i + 1}`}
-                      />
-                    ))}
-                    <span className="lx-gallery-counter">
-                      0{indiceFotoSeguro + 1} / 0{imagenesCategoria.length}
-                    </span>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    iniciarCotizacionConContexto({
-                      equipo: categoriaCarruselActual.equipo_chatbot,
-                    })
-                  }
-                  className="lx-link-action-navy"
+            <div
+              ref={pistaShowcaseRef}
+              key={categoriaActiva.titulo}
+              className={`lx-showcase-track ${claseCantidadShowcase}`}
+            >
+              {imagenesCategoria.map((rutaImg, idx) => (
+                <article
+                  key={rutaImg}
+                  className="lx-showcase-card"
+                  onClick={() => setIndiceLightbox(idx)}
                 >
-                  Cotizar esta línea →
-                </button>
-              </div>
+                  <img
+                    src={rutaImg}
+                    alt={`${categoriaActiva.titulo} ${idx + 1}`}
+                    className="lx-showcase-img"
+                    loading="lazy"
+                  />
+
+                  <span className="lx-showcase-zoom" aria-hidden="true">
+                    <ZoomIn size={16} />
+                  </span>
+
+                  <div className="lx-showcase-gradient">
+                    <span className="lx-showcase-alloy">{categoriaActiva.aleacion}</span>
+                    <h3 className="lx-showcase-card-title">{categoriaActiva.titulo}</h3>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        iniciarCotizacionConContexto({
+                          equipo: categoriaActiva.equipo_chatbot,
+                        });
+                      }}
+                      className="lx-showcase-cta"
+                    >
+                      Cotizar este equipo →
+                    </button>
+                  </div>
+                </article>
+              ))}
             </div>
+
+            {imagenesCategoria.length > 3 && (
+              <button
+                type="button"
+                onClick={() => deslizarShowcaseHorizontal(1)}
+                className="lx-showcase-float-btn lx-float-right"
+                aria-label="Deslizar equipos hacia la derecha"
+              >
+                <ChevronRight size={20} strokeWidth={2.2} />
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -1165,7 +1204,7 @@ function LandingPage() {
                       onClick={() => iniciarCotizacionConContexto({ equipo: item.equipo_chatbot })}
                       className="lx-equipment-link"
                     >
-                      Cotizar →
+                      Cotizar este equipo →
                     </button>
                   </div>
                 ))}
@@ -1471,6 +1510,87 @@ function LandingPage() {
           </div>
         </div>
       </footer>
+
+      {/* ===== VISOR LIGHTBOX / VISTA AMPLIADA DEL CATÁLOGO ===== */}
+      {indiceLightbox !== null && imagenesCategoria[indiceLightbox] && (
+        <div
+          className="lx-lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Vista ampliada de ${categoriaActiva.titulo}`}
+          onClick={() => setIndiceLightbox(null)}
+        >
+          <div
+            className="lx-lightbox-dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setIndiceLightbox(null)}
+              className="lx-lightbox-close"
+              aria-label="Cerrar vista ampliada"
+            >
+              ✕
+            </button>
+
+            <div className="lx-lightbox-stage">
+              {imagenesCategoria.length > 1 && (
+                <button
+                  type="button"
+                  onClick={irLightboxAnterior}
+                  className="lx-lightbox-arrow lx-lb-prev"
+                  aria-label="Imagen anterior"
+                >
+                  <ChevronLeft size={24} />
+                </button>
+              )}
+
+              <img
+                src={imagenesCategoria[indiceLightbox]}
+                alt={`${categoriaActiva.titulo} — Vista ampliada ${indiceLightbox + 1}`}
+                className="lx-lightbox-img"
+              />
+
+              {imagenesCategoria.length > 1 && (
+                <button
+                  type="button"
+                  onClick={irLightboxSiguiente}
+                  className="lx-lightbox-arrow lx-lb-next"
+                  aria-label="Imagen siguiente"
+                >
+                  <ChevronRight size={24} />
+                </button>
+              )}
+            </div>
+
+            <div className="lx-lightbox-bar">
+              <div>
+                <span className="lx-lightbox-alloy">{categoriaActiva.aleacion}</span>
+                <h4 className="lx-lightbox-title mb-0">
+                  {categoriaActiva.titulo}
+                  {imagenesCategoria.length > 1 && (
+                    <span className="lx-lightbox-count">
+                      ({indiceLightbox + 1} / {imagenesCategoria.length})
+                    </span>
+                  )}
+                </h4>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  iniciarCotizacionConContexto({
+                    equipo: categoriaActiva.equipo_chatbot,
+                  })
+                }
+                className="lx-lightbox-cta"
+              >
+                Cotizar este equipo →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ===== BOTÓN FLOTANTE DE COTIZACIÓN ===== */}
       <div className="lx-fab-container">
