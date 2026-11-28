@@ -181,18 +181,24 @@
     height: auto !important;
   }
 
-  /* Adaptación de la Landing Page Industrial en Tableta (768px - 1023px) */
-  .lx-landing .lx-hero-section {
-    padding: 3.25rem 0 3rem;
+  /* Adaptación de la Landing Page Editorial en Tableta (768px - 1023px) */
+  .lx-landing .lx-hero-navy {
+    padding-top: 3.75rem;
   }
 
-  .lx-landing .lx-section {
-    padding: 3.5rem 0;
+  .lx-landing .lx-band-white,
+  .lx-landing .lx-band-gray,
+  .lx-landing .lx-band-navy {
+    padding: 4rem 0;
   }
 
-  .lx-landing .lx-map-wrapper {
-    border-left: 0;
-    border-top: 1px solid rgba(148, 163, 184, 0.18);
+  .lx-landing .lx-about-grid {
+    grid-template-columns: 1fr;
+    gap: 2.5rem;
+  }
+
+  .lx-landing .lx-map-frame,
+  .lx-landing .lx-map-embed {
     min-height: 320px;
   }
 }
