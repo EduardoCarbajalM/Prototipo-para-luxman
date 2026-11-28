@@ -9,6 +9,7 @@ import {
   SendHorizontal,
   Clock,
   Calendar,
+  ChevronLeft,
   ChevronRight,
   ArrowLeft,
   RotateCcw,
@@ -29,6 +30,74 @@ const DATOS_CONTACTO = {
 
 const URL_MAPA =
   'https://www.google.com/maps?q=Av.+Guadiana+203,+Valle+de+Arag%C3%B3n+3a+Secc,+55280+Ecatepec+de+Morelos,+M%C3%A9x.&output=embed';
+
+// Categorías y rutas fotográficas reales restauradas del catálogo original de Luxman
+const CATEGORIAS_CARRUSEL = [
+  {
+    titulo: 'Marmitas Industriales',
+    material: 'Acero Grado 304 y 316',
+    equipo_chatbot: 'Marmita',
+    descripcion:
+      'Sistemas diseñados para cocción uniforme, mezclado dinámico y calentamiento controlado en la industria agroalimentaria y química.',
+    imagenes: ['/img/equipos/1.jpg', '/img/equipos/11.jpg', '/img/equipos/16.jpg'],
+  },
+  {
+    titulo: 'Reactores Químicos',
+    material: 'Acero Grado 316L',
+    equipo_chatbot: 'Reactor/Biorreactor',
+    descripcion:
+      'Construcción de alta resistencia para trabajar con presión y temperatura extremas, bajo estrictos estándares de seguridad.',
+    imagenes: ['/img/equipos/12.jpg', '/img/equipos/18.jpg', '/img/equipos/19.jpg'],
+  },
+  {
+    titulo: 'Mezcladoras de Doble Listón',
+    material: 'Acero Grado 304',
+    equipo_chatbot: 'Otro',
+    descripcion:
+      'Homogeneización rápida y continua para mezclas sólidas y polvos secos, minimizando tiempos de producción.',
+    imagenes: [
+      '/img/equipos/7.jpg',
+      '/img/equipos/13.jpg',
+      '/img/equipos/14.jpg',
+      '/img/equipos/15.jpg',
+      '/img/equipos/17.jpg',
+    ],
+  },
+  {
+    titulo: 'Tanques de Proceso y Almacén',
+    material: 'Acero Grado 304 y 316',
+    equipo_chatbot: 'Tanque de almacenamiento',
+    descripcion:
+      'Acabados sanitarios pulidos espejo que previenen la acumulación bacteriana y facilitan protocolos de limpieza CIP.',
+    imagenes: [
+      '/img/equipos/3.jpg',
+      '/img/equipos/4.jpg',
+      '/img/equipos/5.jpg',
+      '/img/equipos/6.jpg',
+    ],
+  },
+  {
+    titulo: 'Tanques Enchaquetados',
+    material: 'Acero Grado 304 y 316',
+    equipo_chatbot: 'Tanque enchaquetado con agitación',
+    descripcion:
+      'Aislamiento térmico y chaqueta externa para recirculación de vapor o salmuera, ideal para fermentación y enfriamiento.',
+    imagenes: ['/img/equipos/20.jpg'],
+  },
+  {
+    titulo: 'Agitadores Industriales',
+    material: 'Acero Grado 316',
+    equipo_chatbot: 'Tanque enchaquetado con agitación',
+    descripcion:
+      'Impulsores tipo turbina, áncora o hélice marina, calibrados según la viscosidad y reología de tu formulación.',
+    imagenes: [
+      '/img/equipos/2.jpg',
+      '/img/equipos/8.jpg',
+      '/img/equipos/9.jpg',
+      '/img/equipos/10.jpg',
+    ],
+  },
+];
 
 const EQUIPOS_PRINCIPALES = [
   {
@@ -189,8 +258,8 @@ function construirDetalleEspecificaciones(tipoFondo, especificaciones) {
     : base;
 }
 
-// Ventana conversacional sobre fondo blanco limpio (reutilizada en sección y botón flotante)
-function VentanaAsistenteblanca({
+// Ventana conversacional sobre fondo blanco limpio (intacta en funcionalidad)
+function VentanaAsistenteBlanca({
   paso,
   setPaso,
   datosChat,
@@ -564,6 +633,12 @@ function VentanaAsistenteblanca({
 
 function LandingPage() {
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
+
+  // Estado del Carrusel de Equipos por Categoría
+  const [indiceCategoriaActiva, setIndiceCategoriaActiva] = useState(0);
+  const [indiceImagenActiva, setIndiceImagenActiva] = useState(0);
+
+  // Estado de Especialización Sectorial
   const [indiceSectorActivo, setIndiceSectorActivo] = useState(0);
 
   // Estado del Asistente Conversacional
@@ -593,7 +668,30 @@ function LandingPage() {
   const seccionCotizarRef = useRef(null);
   const inputFolioRef = useRef(null);
 
+  const categoriaCarruselActual =
+    CATEGORIAS_CARRUSEL[indiceCategoriaActiva] || CATEGORIAS_CARRUSEL[0];
+  const imagenesCategoria = categoriaCarruselActual.imagenes;
+  const indiceFotoSeguro =
+    indiceImagenActiva < imagenesCategoria.length ? indiceImagenActiva : 0;
+
   const sectorActualObj = SECTORES_INDUSTRIALES[indiceSectorActivo] || SECTORES_INDUSTRIALES[0];
+
+  const seleccionarCategoriaCarrusel = (nuevoIndice) => {
+    setIndiceCategoriaActiva(nuevoIndice);
+    setIndiceImagenActiva(0);
+  };
+
+  const irFotoAnterior = () => {
+    setIndiceImagenActiva((prev) =>
+      prev <= 0 ? imagenesCategoria.length - 1 : prev - 1
+    );
+  };
+
+  const irFotoSiguiente = () => {
+    setIndiceImagenActiva((prev) =>
+      prev >= imagenesCategoria.length - 1 ? 0 : prev + 1
+    );
+  };
 
   const desplazarASeccion = (idElemento) => {
     setMenuMovilAbierto(false);
@@ -764,6 +862,13 @@ function LandingPage() {
           <nav className="lx-nav-links d-none d-lg-flex">
             <button
               type="button"
+              onClick={() => desplazarASeccion('galeria-equipos')}
+              className="lx-nav-link"
+            >
+              Equipos
+            </button>
+            <button
+              type="button"
               onClick={() => desplazarASeccion('quienes-somos')}
               className="lx-nav-link"
             >
@@ -828,6 +933,13 @@ function LandingPage() {
             <div className="container py-3 d-flex flex-column gap-1">
               <button
                 type="button"
+                onClick={() => desplazarASeccion('galeria-equipos')}
+                className="lx-mobile-link"
+              >
+                Equipos
+              </button>
+              <button
+                type="button"
                 onClick={() => desplazarASeccion('quienes-somos')}
                 className="lx-mobile-link"
               >
@@ -873,47 +985,35 @@ function LandingPage() {
         )}
       </header>
 
-      {/* ===== 2. MÓDULO 1 — HERO / PORTADA (FONDO AZUL MARINO #0A1628) ===== */}
+      {/* ===== 2. MÓDULO 1 — HERO EDITORIAL LIMPIO (FONDO AZUL MARINO #0A1628) ===== */}
       <section id="inicio" className="lx-hero-navy">
         <div className="container">
-          <div className="row align-items-center g-4 g-lg-5 lx-hero-main">
-            <div className="col-lg-7">
-              <h1 className="lx-hero-heading">
-                Diseño y Fabricación de Equipos de Proceso en Acero Inoxidable
-              </h1>
-              <p className="lx-hero-copy">
-                Manufactura industrial especializada de tanques, reactores, marmitas y sistemas de
-                mezclado para plantas productivas en México.
-              </p>
-              <div className="lx-hero-actions">
-                <button
-                  type="button"
-                  onClick={() => iniciarCotizacionConContexto()}
-                  className="lx-btn-hero-primary"
-                >
-                  Cotizar equipo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    desplazarASeccion('rastreo');
-                    setTimeout(() => inputFolioRef.current?.focus(), 400);
-                  }}
-                  className="lx-btn-hero-secondary"
-                >
-                  Rastrear pedido
-                </button>
-              </div>
-            </div>
-
-            <div className="col-lg-5">
-              <div className="lx-hero-figure">
-                <img
-                  src="/img/equipos/12.jpg"
-                  alt="Fabricación de reactores y tanques en acero inoxidable Luxman"
-                  className="lx-hero-img"
-                />
-              </div>
+          <div className="lx-hero-editorial">
+            <h1 className="lx-hero-heading">
+              Diseño y Fabricación de Equipos de Proceso en Acero Inoxidable
+            </h1>
+            <p className="lx-hero-copy">
+              Manufactura industrial especializada de tanques, reactores, marmitas y sistemas de
+              mezclado para plantas productivas en México.
+            </p>
+            <div className="lx-hero-actions">
+              <button
+                type="button"
+                onClick={() => iniciarCotizacionConContexto()}
+                className="lx-btn-hero-primary"
+              >
+                Cotizar equipo
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  desplazarASeccion('rastreo');
+                  setTimeout(() => inputFolioRef.current?.focus(), 400);
+                }}
+                className="lx-btn-hero-secondary"
+              >
+                Rastrear pedido
+              </button>
             </div>
           </div>
 
@@ -935,11 +1035,111 @@ function LandingPage() {
         </div>
       </section>
 
-      {/* ===== 3. MÓDULO 2 — QUIÉNES SOMOS Y EQUIPOS (FONDO BLANCO PURO #FFFFFF) ===== */}
-      <section id="quienes-somos" className="lx-band-white">
+      {/* ===== 3. CARRUSEL EDITORIAL DE IMÁGENES POR CATEGORÍA (FONDO BLANCO PURO #FFFFFF) ===== */}
+      <section id="galeria-equipos" className="lx-band-white">
+        <div className="container">
+          <div className="lx-gallery-header">
+            <h2 className="lx-title-dark mb-3">Catálogo de Equipos Fabricados</h2>
+
+            {/* Selector limpio de categorías con línea inferior activa en azul marino #0A1628 */}
+            <div className="lx-cat-tabs" role="tablist" aria-label="Categorías de equipos">
+              {CATEGORIAS_CARRUSEL.map((cat, idx) => {
+                const activa = idx === indiceCategoriaActiva;
+                return (
+                  <button
+                    key={cat.titulo}
+                    type="button"
+                    role="tab"
+                    aria-selected={activa}
+                    onClick={() => seleccionarCategoriaCarrusel(idx)}
+                    className={`lx-cat-tab ${activa ? 'activa' : ''}`}
+                  >
+                    {cat.titulo}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="lx-gallery-frame">
+            <div className="lx-gallery-stage">
+              <img
+                key={imagenesCategoria[indiceFotoSeguro]}
+                src={imagenesCategoria[indiceFotoSeguro]}
+                alt={`${categoriaCarruselActual.titulo} — Fotografía ${indiceFotoSeguro + 1}`}
+                className="lx-gallery-image"
+              />
+
+              {imagenesCategoria.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={irFotoAnterior}
+                    className="lx-gallery-nav lx-gallery-prev"
+                    aria-label="Fotografía anterior"
+                  >
+                    <ChevronLeft size={19} strokeWidth={2} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={irFotoSiguiente}
+                    className="lx-gallery-nav lx-gallery-next"
+                    aria-label="Fotografía siguiente"
+                  >
+                    <ChevronRight size={19} strokeWidth={2} />
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="lx-gallery-caption">
+              <div className="lx-gallery-caption-main">
+                <div className="lx-gallery-caption-top">
+                  <h3 className="lx-gallery-title mb-0">{categoriaCarruselActual.titulo}</h3>
+                  <span className="lx-gallery-material">{categoriaCarruselActual.material}</span>
+                </div>
+                <p className="lx-gallery-desc mb-0">{categoriaCarruselActual.descripcion}</p>
+              </div>
+
+              <div className="lx-gallery-caption-meta">
+                {imagenesCategoria.length > 1 && (
+                  <div className="lx-gallery-indicators">
+                    {imagenesCategoria.map((ruta, i) => (
+                      <button
+                        key={ruta}
+                        type="button"
+                        onClick={() => setIndiceImagenActiva(i)}
+                        className={`lx-gallery-bar ${i === indiceFotoSeguro ? 'activa' : ''}`}
+                        aria-label={`Ver fotografía ${i + 1}`}
+                      />
+                    ))}
+                    <span className="lx-gallery-counter">
+                      0{indiceFotoSeguro + 1} / 0{imagenesCategoria.length}
+                    </span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    iniciarCotizacionConContexto({
+                      equipo: categoriaCarruselActual.equipo_chatbot,
+                    })
+                  }
+                  className="lx-link-action-navy"
+                >
+                  Cotizar esta línea →
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ===== 4. QUIÉNES SOMOS Y EQUIPOS (FONDO GRIS ACERO CLARO #F4F6F9) ===== */}
+      <section id="quienes-somos" className="lx-band-gray">
         <div className="container">
           <div className="lx-about-grid">
-            {/* 40% Izquierda: Identidad Industrial */}
             <div className="lx-about-col-left">
               <h2 className="lx-title-dark">Fabricación Industrial en el Valle de México</h2>
               <p className="lx-body-dark mb-0">
@@ -951,7 +1151,6 @@ function LandingPage() {
               </p>
             </div>
 
-            {/* 60% Derecha: Lista técnica numerada 01 a 05 separada por líneas finas */}
             <div className="lx-about-col-right">
               <div className="lx-equipment-list">
                 {EQUIPOS_PRINCIPALES.map((item) => (
@@ -976,13 +1175,12 @@ function LandingPage() {
         </div>
       </section>
 
-      {/* ===== 4. MÓDULO 3 — ESPECIALIZACIÓN SECTORIAL (FONDO GRIS ACERO CLARO #F4F6F9) ===== */}
-      <section id="sectores" className="lx-band-gray">
+      {/* ===== 5. ESPECIALIZACIÓN SECTORIAL (FONDO BLANCO PURO #FFFFFF) ===== */}
+      <section id="sectores" className="lx-band-white">
         <div className="container">
           <h2 className="lx-title-dark mb-4">Especialización Sectorial</h2>
 
           <div className="row g-4 align-items-stretch">
-            {/* Índice vertical 01 a 05 */}
             <div className="col-lg-4">
               <div className="lx-sector-list" role="tablist" aria-label="Sectores atendidos">
                 {SECTORES_INDUSTRIALES.map((item, idx) => {
@@ -1005,7 +1203,6 @@ function LandingPage() {
               </div>
             </div>
 
-            {/* Ficha técnica del sector seleccionado */}
             <div className="col-lg-8">
               <div className="lx-sector-sheet h-100 d-flex flex-column justify-content-between">
                 <div>
@@ -1044,13 +1241,13 @@ function LandingPage() {
         </div>
       </section>
 
-      {/* ===== 5. MÓDULO 4 — ASISTENTE DE INGENIERÍA / CHATBOT (FONDO AZUL MARINO #0A1628) ===== */}
+      {/* ===== 6. ASISTENTE DE INGENIERÍA / CHATBOT (FONDO AZUL MARINO #0A1628) ===== */}
       <section id="cotizar" ref={seccionCotizarRef} className="lx-band-navy">
         <div className="container">
           <div className="lx-chatbot-layout">
             <h2 className="lx-title-white mb-4">Cotiza tu equipo</h2>
 
-            <VentanaAsistenteblanca
+            <VentanaAsistenteBlanca
               paso={pasoChat}
               setPaso={setPasoChat}
               datosChat={datosChat}
@@ -1065,7 +1262,7 @@ function LandingPage() {
         </div>
       </section>
 
-      {/* ===== 6. MÓDULO 5 — SEGUIMIENTO POR FOLIO (FONDO BLANCO PURO #FFFFFF) ===== */}
+      {/* ===== 7. SEGUIMIENTO POR FOLIO (FONDO BLANCO PURO #FFFFFF) ===== */}
       <section id="rastreo" className="lx-band-white">
         <div className="container">
           <div className="lx-tracking-wrap">
@@ -1159,7 +1356,7 @@ function LandingPage() {
         </div>
       </section>
 
-      {/* ===== 7. MÓDULO 6 — UBICACIÓN Y CONTACTO (FONDO GRIS CLARO #F4F6F9) ===== */}
+      {/* ===== 8. UBICACIÓN Y CONTACTO (FONDO GRIS CLARO #F4F6F9) ===== */}
       <section id="ubicacion" className="lx-band-gray">
         <div className="container">
           <div className="row g-4 align-items-stretch">
@@ -1227,6 +1424,13 @@ function LandingPage() {
           <div className="lx-footer-nav">
             <button
               type="button"
+              onClick={() => desplazarASeccion('galeria-equipos')}
+              className="lx-footer-btn"
+            >
+              Equipos
+            </button>
+            <button
+              type="button"
               onClick={() => desplazarASeccion('quienes-somos')}
               className="lx-footer-btn"
             >
@@ -1281,7 +1485,7 @@ function LandingPage() {
                 ✕ Cerrar
               </button>
             </div>
-            <VentanaAsistenteblanca
+            <VentanaAsistenteBlanca
               paso={pasoChat}
               setPaso={setPasoChat}
               datosChat={datosChat}
