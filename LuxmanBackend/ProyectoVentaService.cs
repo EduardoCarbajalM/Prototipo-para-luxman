@@ -53,16 +53,21 @@ namespace LuxmanErp.Services
 
             using var comando = new NpgsqlCommand(@"
                 CREATE TABLE IF NOT EXISTS solicitudes_contacto (
-                    id_solicitud   SERIAL PRIMARY KEY,
-                    nombre         VARCHAR(150) NOT NULL,
-                    empresa        VARCHAR(150),
-                    correo         VARCHAR(150) NOT NULL,
-                    telefono       VARCHAR(30) NOT NULL,
-                    tipo_equipo    VARCHAR(100),
-                    mensaje        TEXT,
-                    atendida       BOOLEAN DEFAULT FALSE,
-                    fecha_creacion TIMESTAMP DEFAULT NOW()
+                    id_solicitud     SERIAL PRIMARY KEY,
+                    nombre           VARCHAR(150) NOT NULL,
+                    empresa          VARCHAR(150),
+                    correo           VARCHAR(150) NOT NULL,
+                    telefono         VARCHAR(30) NOT NULL,
+                    sector           VARCHAR(60),
+                    tipo_equipo      VARCHAR(100),
+                    mensaje          TEXT,
+                    estado_solicitud VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
+                    atendida         BOOLEAN DEFAULT FALSE,
+                    fecha_creacion   TIMESTAMP DEFAULT NOW()
                 );
+
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS sector VARCHAR(60);
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS estado_solicitud VARCHAR(20) DEFAULT 'PENDIENTE';
 
                 CREATE TABLE IF NOT EXISTS proyectos_venta (
                     id_proyecto               SERIAL PRIMARY KEY,
@@ -309,7 +314,7 @@ namespace LuxmanErp.Services
                 if (idSolicitud != null)
                 {
                     using var marcarSol = new NpgsqlCommand(
-                        "UPDATE solicitudes_contacto SET atendida = TRUE WHERE id_solicitud = @id_solicitud;",
+                        "UPDATE solicitudes_contacto SET atendida = TRUE, estado_solicitud = 'APROBADA' WHERE id_solicitud = @id_solicitud;",
                         conexion, transaccion);
                     marcarSol.Parameters.AddWithValue("id_solicitud", idSolicitud.Value);
                     marcarSol.ExecuteNonQuery();
@@ -319,6 +324,114 @@ namespace LuxmanErp.Services
             }
 
             return ObtenerPorId(idCreado)!;
+        }
+
+        // aprueba directamente una solicitud de prospecto creando su registro real en proyectos_venta con folio LUX-YYYY-XXX
+        // listo para rastrearse en la Landing Page en etapa 'Aprobado / Anticipo Recibido'
+        public ProyectoVenta CrearAprobadoDesdeSolicitud(
+            int idSolicitud,
+            int idCliente,
+            string razonSocialCliente,
+            string sector,
+            string nombreProyecto,
+            decimal montoCotizado,
+            decimal porcentajeAnticipo,
+            DateTime? fechaCompromiso)
+        {
+            string nombreLimpio = string.IsNullOrWhiteSpace(nombreProyecto)
+                ? $"Equipo en acero inoxidable — {razonSocialCliente}"
+                : nombreProyecto.Trim();
+            if (nombreLimpio.Length > 200)
+                nombreLimpio = nombreLimpio.Substring(0, 200);
+
+            string razonLimpia = razonSocialCliente.Trim();
+            if (razonLimpia.Length > 200)
+                razonLimpia = razonLimpia.Substring(0, 200);
+
+            string sectorLimpio = ClienteService.NormalizarSector(sector);
+            decimal montoLimpio = Math.Round(Math.Max(0m, montoCotizado), 2);
+            decimal pctLimpio = Math.Round(Math.Clamp(porcentajeAnticipo, 0m, 100m), 2);
+            decimal montoAnticipo = Math.Round(montoLimpio * (pctLimpio / 100m), 2);
+
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            int idProyectoResultado;
+            using (var transaccion = conexion.BeginTransaction())
+            {
+                int? idExistente = null;
+                using (var cmdExiste = new NpgsqlCommand(@"
+                    SELECT id_proyecto
+                    FROM proyectos_venta
+                    WHERE id_solicitud = @id_solicitud AND NOT COALESCE(eliminado, FALSE)
+                    ORDER BY id_proyecto DESC
+                    LIMIT 1;", conexion, transaccion))
+                {
+                    cmdExiste.Parameters.AddWithValue("id_solicitud", idSolicitud);
+                    object? enc = cmdExiste.ExecuteScalar();
+                    if (enc != null) idExistente = Convert.ToInt32(enc);
+                }
+
+                if (idExistente.HasValue)
+                {
+                    idProyectoResultado = idExistente.Value;
+                }
+                else
+                {
+                    int folioDisponible = ObtenerMenorFolioDisponible(conexion, transaccion);
+
+                    using var cmdInsert = new NpgsqlCommand(@"
+                        INSERT INTO proyectos_venta (
+                            numero_folio, id_cliente, id_solicitud,
+                            nombre_proyecto, sector,
+                            monto_cotizado, porcentaje_anticipo, monto_anticipo,
+                            razon_social_facturacion,
+                            estado_facturacion, estado_venta, etapa_fabricacion,
+                            fecha_compromiso_entrega, fecha_cierre, eliminado
+                        )
+                        VALUES (
+                            @numero_folio, @id_cliente, @id_solicitud,
+                            @nombre_proyecto, @sector,
+                            @monto_cotizado, @porcentaje_anticipo, @monto_anticipo,
+                            @razon_social,
+                            'PENDIENTE', 'APROBADO', 'Aprobado / Anticipo Recibido',
+                            @fecha_compromiso, NOW(), FALSE
+                        )
+                        RETURNING id_proyecto;", conexion, transaccion);
+
+                    cmdInsert.Parameters.AddWithValue("numero_folio", folioDisponible);
+                    cmdInsert.Parameters.AddWithValue("id_cliente", idCliente);
+                    cmdInsert.Parameters.AddWithValue("id_solicitud", idSolicitud);
+                    cmdInsert.Parameters.AddWithValue("nombre_proyecto", nombreLimpio);
+                    cmdInsert.Parameters.AddWithValue("sector", sectorLimpio);
+                    cmdInsert.Parameters.AddWithValue("monto_cotizado", montoLimpio);
+                    cmdInsert.Parameters.AddWithValue("porcentaje_anticipo", pctLimpio);
+                    cmdInsert.Parameters.AddWithValue("monto_anticipo", montoAnticipo);
+                    cmdInsert.Parameters.AddWithValue("razon_social", razonLimpia);
+
+                    var pFecha = cmdInsert.Parameters.AddWithValue(
+                        "fecha_compromiso",
+                        fechaCompromiso.HasValue ? fechaCompromiso.Value.Date : DBNull.Value);
+                    pFecha.NpgsqlDbType = NpgsqlDbType.Date;
+
+                    idProyectoResultado = (int)cmdInsert.ExecuteScalar()!;
+                }
+
+                using (var cmdSol = new NpgsqlCommand(@"
+                    UPDATE solicitudes_contacto
+                    SET estado_solicitud = 'APROBADA',
+                        atendida = TRUE
+                    WHERE id_solicitud = @id_solicitud;", conexion, transaccion))
+                {
+                    cmdSol.Parameters.AddWithValue("id_solicitud", idSolicitud);
+                    cmdSol.ExecuteNonQuery();
+                }
+
+                transaccion.Commit();
+            }
+
+            return ObtenerPorId(idProyectoResultado)!;
         }
 
         public ProyectoVenta? CerrarVenta(int id_proyecto, CerrarVentaProyectoDTO datos)

@@ -30,6 +30,15 @@ namespace LuxmanErp.Models
         [JsonPropertyName("mensaje")]
         public string? Mensaje { get; set; }
 
+        [JsonPropertyName("estado_solicitud")]
+        public string EstadoSolicitud { get; set; } = "PENDIENTE";
+
+        [JsonPropertyName("id_proyecto")]
+        public int? IdProyecto { get; set; }
+
+        [JsonPropertyName("folio_proyecto")]
+        public string? FolioProyecto { get; set; }
+
         [JsonPropertyName("atendida")]
         public bool Atendida { get; set; }
 
@@ -73,5 +82,48 @@ namespace LuxmanErp.Models
     {
         [JsonPropertyName("atendida")]
         public bool Atendida { get; set; }
+    }
+
+    // cuerpo redactado por el Ing. Raul para enviar correo directo al cliente desde Solicitudes Clientes
+    public class EnviarCorreoSolicitudDTO
+    {
+        [JsonPropertyName("asunto")]
+        public string? Asunto { get; set; }
+
+        [JsonPropertyName("cuerpo")]
+        public string? Cuerpo { get; set; }
+    }
+
+    // parametros opcionales al aprobar una solicitud y generar su proyecto con folio LUX-YYYY-XXX
+    public class AprobarSolicitudDTO
+    {
+        [JsonPropertyName("nombre_proyecto")]
+        public string? NombreProyecto { get; set; }
+
+        [JsonPropertyName("monto_cotizado")]
+        public decimal? MontoCotizado { get; set; }
+
+        [JsonPropertyName("porcentaje_anticipo")]
+        public decimal? PorcentajeAnticipo { get; set; }
+
+        [JsonPropertyName("fecha_compromiso_entrega")]
+        public string? FechaCompromisoEntrega { get; set; }
+    }
+
+    // cuerpo para actualizar el estado comercial de la solicitud (PENDIENTE, APROBADA, RECHAZADA)
+    public class ActualizarEstadoSolicitudDTO
+    {
+        [JsonPropertyName("estado_solicitud")]
+        public string? EstadoSolicitud { get; set; }
+    }
+
+    // respuesta al aprobar una solicitud con el proyecto y su folio asignado
+    public class RespuestaAprobacionSolicitudDTO
+    {
+        [JsonPropertyName("solicitud")]
+        public SolicitudContacto Solicitud { get; set; } = new();
+
+        [JsonPropertyName("proyecto")]
+        public ProyectoVenta Proyecto { get; set; } = new();
     }
 }

@@ -186,19 +186,6 @@ const SECTORES_INDUSTRIALES = [
       'Tanques pulmón y recipientes de proceso químico',
     ],
   },
-  {
-    numero: '05',
-    sector: 'Tratamiento de Aguas',
-    norma_acabado:
-      'NOM-127-SSA1. Soldaduras decapadas y pasivadas con resistencia superior a cloruros, ozono e hipoclorito en líneas de purificación.',
-    aleacion: 'AISI 304 / AISI 316',
-    equipos_tipicos: [
-      'Tanques verticales para agua purificada y de ósmosis inversa',
-      'Tanques de contacto para cloración y ozonización',
-      'Recipientes filtrantes multimedia y de carbón activado en inoxidable',
-      'Tanques dosificadores para plantas de tratamiento industrial',
-    ],
-  },
 ];
 
 const OPCIONES_SECTOR_CHAT = [
@@ -206,7 +193,6 @@ const OPCIONES_SECTOR_CHAT = [
   'Farmacéutica',
   'Cosmética',
   'Química',
-  'Tratamiento de Aguas',
   'Otro',
 ];
 
@@ -281,18 +267,6 @@ const SUGERENCIAS_PASO3_POR_SECTOR = {
       'Operación con vacío o presión positiva',
     ],
   },
-  'Tratamiento de Aguas': {
-    productos: [
-      'Agua tratada / osmotizada',
-      'Agua de proceso industrial',
-      'Soluciones coagulantes / floculantes',
-      'Agua residual en neutralización',
-    ],
-    termicas: [
-      'Temperatura ambiente (sin chaqueta)',
-      'Aislamiento térmico ligero (intemperie)',
-    ],
-  },
   Otro: {
     productos: [
       'Líquidos de proceso industrial',
@@ -327,7 +301,6 @@ function obtenerSugerenciasProductos(sector, tipoEquipo) {
   const extraSolidosPorSector = {
     Cosmética: 'Polvos cosméticos, talcos y sales',
     Química: 'Polvos químicos, pigmentos y sólidos secos',
-    'Tratamiento de Aguas': 'Sales y reactivos sólidos floculantes',
   };
   const sugerenciaSolidos =
     extraSolidosPorSector[sector] || 'Polvos, granulados y sólidos secos';

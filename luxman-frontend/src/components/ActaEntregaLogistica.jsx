@@ -16,6 +16,18 @@ import { URL_BASE } from "../api";
 const URL_ACTAS = `${URL_BASE}/api/actas_entrega`;
 const URL_PROYECTOS = `${URL_BASE}/api/proyectos_venta`;
 
+const PREFIJO_GARABATO_HISTORICO =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAABkCAYAAAD32uk+";
+
+const tieneFirmaDigitalReal = (firmaBase64) => {
+  if (!firmaBase64 || typeof firmaBase64 !== "string") return false;
+  const limpia = firmaBase64.trim();
+  if (!limpia || !limpia.startsWith("data:image/")) return false;
+  if (limpia.startsWith("data:image/svg")) return false;
+  if (limpia.startsWith(PREFIJO_GARABATO_HISTORICO)) return false;
+  return true;
+};
+
 const formatearFechaHora = (fechaIso) => {
   if (!fechaIso) return "—";
   const iso = fechaIso.endsWith("Z") ? fechaIso : `${fechaIso}Z`;
@@ -485,13 +497,17 @@ function ActaEntregaLogistica({ alIrAVentas }) {
                         </td>
                         <td className="text-end text-nowrap">
                           <div className="d-inline-flex align-items-center gap-2">
-                            {acta.firma_base64 && (
+                            {tieneFirmaDigitalReal(acta.firma_base64) ? (
                               <img
                                 src={acta.firma_base64}
                                 alt={`Firma ${acta.codigo_folio}`}
                                 className="border rounded bg-white"
                                 style={{ height: "36px", width: "95px", objectFit: "contain" }}
                               />
+                            ) : (
+                              <span className="badge bg-light text-secondary border fw-medium px-2 py-1">
+                                Sin firma digital
+                              </span>
                             )}
                             <button
                               type="button"
@@ -574,12 +590,20 @@ function ActaEntregaLogistica({ alIrAVentas }) {
 
                   <div className="fw-semibold text-dark mb-1">Firma digital registrada:</div>
                   <div className="border rounded-3 bg-white p-2 text-center">
-                    <img
-                      src={actaVistaFirma.firma_base64}
-                      alt="Firma de conformidad"
-                      className="img-fluid"
-                      style={{ maxHeight: "190px" }}
-                    />
+                    {tieneFirmaDigitalReal(actaVistaFirma.firma_base64) ? (
+                      <img
+                        src={actaVistaFirma.firma_base64}
+                        alt="Firma de conformidad"
+                        className="img-fluid"
+                        style={{ maxHeight: "190px" }}
+                      />
+                    ) : (
+                      <div className="py-4">
+                        <span className="badge bg-light text-secondary border fw-semibold px-3 py-2">
+                          Sin firma digital
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="modal-footer bg-light">

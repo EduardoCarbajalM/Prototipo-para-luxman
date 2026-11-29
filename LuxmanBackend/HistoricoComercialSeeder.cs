@@ -13,10 +13,10 @@ namespace LuxmanErp.Services
     {
         private readonly string cadenaConexion;
         private const decimal TasaIva = 0.16m;
-
-        // firma digital PNG valida para las actas de entrega historicas (2025-2026)
-        private const string FirmaHistoricaBase64 =
-            "data:image/png;base64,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";
+        // actas historicas precargadas (2025-2026) quedan sin firma digital ('') en lugar de garabato placeholder
+        private const string FirmaHistoricaBase64 = "";
+        public const string PrefijoGarabatoHistorico =
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAABkCAYAAAD32uk+";
 
         private record SemillaCliente(string Nombre, string Sector, string Rfc, string Telefono, string Correo, bool Descuento);
 
@@ -65,6 +65,7 @@ namespace LuxmanErp.Services
             conexion.Open();
 
             ActaEntregaService.AsegurarTabla(conexion);
+            LimpiarGarabatoActasHistoricas(conexion);
 
             long totalExistentes;
             long registros2024;
@@ -693,6 +694,17 @@ namespace LuxmanErp.Services
             }
 
             transaccion.Commit();
+        }
+
+        private static void LimpiarGarabatoActasHistoricas(NpgsqlConnection conexion)
+        {
+            using var cmdLimpiar = new NpgsqlCommand(@"
+                UPDATE actas_entrega
+                SET firma_base64 = ''
+                WHERE firma_base64 LIKE @prefijo_garabato
+                   OR firma_base64 LIKE 'data:image/svg%';", conexion);
+            cmdLimpiar.Parameters.AddWithValue("prefijo_garabato", PrefijoGarabatoHistorico + "%");
+            cmdLimpiar.ExecuteNonQuery();
         }
 
         private static string AsignarFolioFactura2026(string preferido, HashSet<string> ocupados)

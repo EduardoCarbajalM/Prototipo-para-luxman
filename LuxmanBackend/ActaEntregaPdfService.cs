@@ -31,7 +31,9 @@ namespace LuxmanErp.Services
                 ? ActaEntregaService.FormatearCodigoActa(acta.NumeroFolio, fecha)
                 : acta.CodigoFolio;
 
-            byte[]? bytesFirma = ExtraerBytesPng(acta.FirmaBase64);
+            byte[]? bytesFirma = EsFirmaDigitalReal(acta.FirmaBase64)
+                ? ExtraerBytesPng(acta.FirmaBase64)
+                : null;
 
             return Document.Create(contenedor =>
             {
@@ -118,9 +120,16 @@ namespace LuxmanErp.Services
                                 col.Item().Height(85).AlignMiddle().AlignCenter().Element(cajaFirma =>
                                 {
                                     if (bytesFirma != null && bytesFirma.Length > 0)
+                                    {
                                         cajaFirma.MaxHeight(78).MaxWidth(210).Image(bytesFirma).FitArea();
+                                    }
                                     else
-                                        cajaFirma.AlignBottom().Text(acta.NombreReceptor).Italic();
+                                    {
+                                        cajaFirma.AlignMiddle().AlignCenter()
+                                            .Border(0.6f).BorderColor("#CBD5E1").Background("#F8FAFC")
+                                            .PaddingHorizontal(14).PaddingVertical(5)
+                                            .Text("Sin firma digital").FontSize(8.5f).FontColor("#64748B");
+                                    }
                                 });
                                 col.Item().Width(210).LineHorizontal(0.8f).LineColor("#64748B");
                                 col.Item().PaddingTop(3).AlignCenter().Text("RECIBE DE CONFORMIDAD").Bold().FontSize(8.5f);
@@ -156,6 +165,17 @@ namespace LuxmanErp.Services
                 .Padding(6f).Text(etiqueta).Bold().FontSize(8.8f);
             tabla.Cell().BorderBottom(0.5f).BorderColor("#D0D7E2")
                 .Padding(6f).Text(valor).FontSize(9f);
+        }
+
+        public static bool EsFirmaDigitalReal(string? dataUrl)
+        {
+            if (string.IsNullOrWhiteSpace(dataUrl)) return false;
+            string limpia = dataUrl.Trim();
+            if (!limpia.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)) return false;
+            if (limpia.StartsWith("data:image/svg", StringComparison.OrdinalIgnoreCase)) return false;
+            if (limpia.StartsWith(HistoricoComercialSeeder.PrefijoGarabatoHistorico, StringComparison.Ordinal))
+                return false;
+            return true;
         }
 
         private static byte[]? ExtraerBytesPng(string? dataUrl)

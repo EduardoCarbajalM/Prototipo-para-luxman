@@ -71,6 +71,48 @@ namespace LuxmanErp.Services
             }
         }
 
+        // envia un correo profesional HTML redactado por el Ing. Raul directamente al cliente de una solicitud,
+        // agregando automaticamente la firma institucional de Equipos Inoxidables Luxman
+        public async Task EnviarCorreoClienteSolicitudAsync(
+            SolicitudContacto solicitud,
+            string asunto,
+            string cuerpoRedactado)
+        {
+            string host = LeerVariable("SMTP_HOST") ?? "smtp.hostinger.com";
+            int puerto = int.TryParse(LeerVariable("SMTP_PORT"), out int p) && p > 0 ? p : 465;
+            string? usuario = LeerVariable("SMTP_USER");
+            string? contrasena = LeerVariable("SMTP_PASS");
+
+            if (string.IsNullOrWhiteSpace(usuario) || string.IsNullOrWhiteSpace(contrasena))
+            {
+                throw new InvalidOperationException(
+                    "Las credenciales SMTP (SMTP_USER / SMTP_PASS) no están configuradas en el servidor.");
+            }
+
+            string destinoCliente = (solicitud.Correo ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(destinoCliente))
+            {
+                throw new ArgumentException("La solicitud no cuenta con un correo electrónico válido.");
+            }
+
+            string asuntoLimpio = asunto.Trim();
+            string cuerpoHtml = ConstruirHtmlCorreoCliente(solicitud, asuntoLimpio, cuerpoRedactado);
+
+            if (puerto == 465)
+            {
+                await EnviarPorSslImplicito465Async(
+                    host, puerto, usuario, contrasena, destinoCliente, asuntoLimpio, cuerpoHtml);
+            }
+            else
+            {
+                await EnviarPorSmtpEstandarAsync(
+                    host, puerto, usuario, contrasena, destinoCliente, asuntoLimpio, cuerpoHtml);
+            }
+
+            Console.WriteLine(
+                $"[SMTP OK] Correo comercial de solicitud #{solicitud.IdSolicitud} enviado a {destinoCliente}.");
+        }
+
         // cliente RFC 5321 sobre SslStream directo para el puerto 465 SSL implicito de Hostinger
         private static async Task EnviarPorSslImplicito465Async(
             string host,
@@ -286,6 +328,59 @@ namespace LuxmanErp.Services
     <tr>
       <td style=""padding:14px 28px;background-color:#070D1F;border-top:1px solid rgba(148,163,184,0.15);text-align:center;font-size:11.5px;color:#64748B;"">
         Notificación automática de Equipos Inoxidables Luxman • Av. Guadiana 203, Ecatepec, Estado de México
+      </td>
+    </tr>
+  </table>
+</body>
+</html>";
+        }
+
+        private static string ConstruirHtmlCorreoCliente(
+            SolicitudContacto solicitud,
+            string asunto,
+            string cuerpoRedactado)
+        {
+            string tituloSeguro = WebUtility.HtmlEncode(asunto);
+            string cuerpoSeguro = WebUtility.HtmlEncode(cuerpoRedactado.Trim())
+                .Replace("\r\n", "\n")
+                .Replace("\r", "\n")
+                .Replace("\n", "<br/>");
+
+            return $@"<!DOCTYPE html>
+<html lang=""es"">
+<head>
+  <meta charset=""UTF-8"">
+  <title>{tituloSeguro}</title>
+</head>
+<body style=""margin:0;padding:24px 12px;background-color:#F4F6F9;font-family:'Segoe UI',Arial,sans-serif;color:#0F172A;"">
+  <table role=""presentation"" width=""100%"" cellspacing=""0"" cellpadding=""0"" style=""max-width:620px;margin:0 auto;background-color:#FFFFFF;border:1px solid #DCE3EC;border-radius:10px;overflow:hidden;"">
+    <tr>
+      <td style=""background-color:#0A1628;padding:20px 28px;border-bottom:3px solid #2563EB;"">
+        <div style=""font-size:16px;letter-spacing:1.8px;font-weight:700;color:#FFFFFF;"">
+          EQUIPOS INOXIDABLES LUXMAN
+        </div>
+        <div style=""margin-top:4px;font-size:12px;color:#94A3B8;"">
+          Diseño y Manufactura de Equipos de Proceso en Acero Inoxidable
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style=""padding:28px;font-size:15px;line-height:1.68;color:#1E293B;"">
+        <div>{cuerpoSeguro}</div>
+
+        <hr style=""border:none;border-top:1px solid #E2E8F0;margin:26px 0 18px 0;"" />
+
+        <div style=""font-size:14px;line-height:1.6;color:#334155;"">
+          Atte:<br/>
+          <strong style=""color:#0A1628;"">Ing. Raúl Romero Juárez</strong><br/>
+          Equipos Inoxidables Luxman<br/>
+          WhatsApp: <a href=""https://wa.me/5215530279919"" style=""color:#2563EB;text-decoration:none;font-weight:600;"">+52 1 55 3027 9919</a>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style=""padding:14px 28px;background-color:#F8FAFC;border-top:1px solid #E2E8F0;text-align:center;font-size:11.5px;color:#64748B;"">
+        Av. Guadiana 203, Valle de Aragón 3ra Sección, Ecatepec, Estado de México • https://luxman.tech
       </td>
     </tr>
   </table>

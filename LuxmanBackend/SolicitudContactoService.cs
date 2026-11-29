@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Npgsql;
 using Microsoft.Extensions.Configuration;
 using LuxmanErp.Models;
 
 namespace LuxmanErp.Services
 {
-    // guarda en postgres las solicitudes de prospeccion que llegan desde el asistente de la landing page
+    // gestiona en postgres las solicitudes de prospeccion y su flujo comercial (PENDIENTE, APROBADA, RECHAZADA)
     public class SolicitudContactoService
     {
         private readonly string cadenaConexion;
@@ -29,8 +31,12 @@ namespace LuxmanErp.Services
                 : ClienteService.NormalizarSector(datos.Sector);
 
             using var comando = new NpgsqlCommand(@"
-                INSERT INTO solicitudes_contacto (nombre, empresa, correo, telefono, sector, tipo_equipo, mensaje)
-                VALUES (@nombre, @empresa, @correo, @telefono, @sector, @tipo_equipo, @mensaje)
+                INSERT INTO solicitudes_contacto (
+                    nombre, empresa, correo, telefono, sector, tipo_equipo, mensaje, estado_solicitud, atendida
+                )
+                VALUES (
+                    @nombre, @empresa, @correo, @telefono, @sector, @tipo_equipo, @mensaje, 'PENDIENTE', FALSE
+                )
                 RETURNING id_solicitud;", conexion);
 
             comando.Parameters.AddWithValue("nombre", datos.Nombre!.Trim());
@@ -44,71 +50,251 @@ namespace LuxmanErp.Services
             return (int)comando.ExecuteScalar()!;
         }
 
-        // se crea la tabla y columna sector si no existen para mantener migracion segura
         private static void AsegurarTabla(NpgsqlConnection conexion)
         {
-            using var crear = new NpgsqlCommand(@"
-                CREATE TABLE IF NOT EXISTS solicitudes_contacto (
-                    id_solicitud   SERIAL PRIMARY KEY,
-                    nombre         VARCHAR(150) NOT NULL,
-                    empresa        VARCHAR(150),
-                    correo         VARCHAR(150) NOT NULL,
-                    telefono       VARCHAR(30) NOT NULL,
-                    sector         VARCHAR(60),
-                    tipo_equipo    VARCHAR(100),
-                    mensaje        TEXT,
-                    atendida       BOOLEAN DEFAULT FALSE,
-                    fecha_creacion TIMESTAMP DEFAULT NOW()
-                );
-                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS sector VARCHAR(60);", conexion);
-            crear.ExecuteNonQuery();
+            ProyectoVentaService.AsegurarTabla(conexion);
+
+            using var migrar = new NpgsqlCommand(@"
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS sector VARCHAR(60);
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS estado_solicitud VARCHAR(20) DEFAULT 'PENDIENTE';
+
+                UPDATE solicitudes_contacto sc
+                SET estado_solicitud = 'APROBADA',
+                    atendida = TRUE
+                WHERE (sc.estado_solicitud IS NULL OR sc.estado_solicitud = 'PENDIENTE')
+                  AND EXISTS (
+                      SELECT 1
+                      FROM proyectos_venta pv
+                      WHERE pv.id_solicitud = sc.id_solicitud
+                        AND NOT COALESCE(pv.eliminado, FALSE)
+                  );
+
+                UPDATE solicitudes_contacto
+                SET estado_solicitud = CASE WHEN COALESCE(atendida, FALSE) THEN 'APROBADA' ELSE 'PENDIENTE' END
+                WHERE estado_solicitud IS NULL OR TRIM(estado_solicitud) = '';", conexion);
+            migrar.ExecuteNonQuery();
         }
 
-        // lista todas las solicitudes, las mas recientes primero
+        private const string SelectBase = @"
+            SELECT sc.id_solicitud, sc.nombre, sc.empresa, sc.correo, sc.telefono,
+                   sc.sector, sc.tipo_equipo, sc.mensaje, sc.atendida, sc.fecha_creacion,
+                   COALESCE(NULLIF(TRIM(sc.estado_solicitud), ''),
+                            CASE WHEN COALESCE(sc.atendida, FALSE) THEN 'APROBADA' ELSE 'PENDIENTE' END) AS estado_norm,
+                   pv.id_proyecto, pv.numero_folio, pv.fecha_creacion AS fecha_proy
+            FROM solicitudes_contacto sc
+            LEFT JOIN LATERAL (
+                SELECT p.id_proyecto, p.numero_folio, p.fecha_creacion
+                FROM proyectos_venta p
+                WHERE p.id_solicitud = sc.id_solicitud
+                  AND NOT COALESCE(p.eliminado, FALSE)
+                ORDER BY p.id_proyecto DESC
+                LIMIT 1
+            ) pv ON TRUE";
+
         public List<SolicitudContacto> Listar()
         {
             using var conexion = new NpgsqlConnection(cadenaConexion);
             conexion.Open();
             AsegurarTabla(conexion);
 
-            using var comando = new NpgsqlCommand(@"
-                SELECT id_solicitud, nombre, empresa, correo, telefono, sector, tipo_equipo, mensaje, atendida, fecha_creacion
-                FROM solicitudes_contacto
-                ORDER BY fecha_creacion DESC;", conexion);
+            using var comando = new NpgsqlCommand(
+                SelectBase + " ORDER BY sc.fecha_creacion DESC, sc.id_solicitud DESC;",
+                conexion);
 
             var lista = new List<SolicitudContacto>();
             using var lector = comando.ExecuteReader();
             while (lector.Read())
             {
-                lista.Add(new SolicitudContacto
-                {
-                    IdSolicitud = lector.GetInt32(0),
-                    Nombre = lector.GetString(1),
-                    Empresa = lector.IsDBNull(2) ? null : lector.GetString(2),
-                    Correo = lector.GetString(3),
-                    Telefono = lector.GetString(4),
-                    Sector = lector.IsDBNull(5) ? null : lector.GetString(5),
-                    TipoEquipo = lector.IsDBNull(6) ? null : lector.GetString(6),
-                    Mensaje = lector.IsDBNull(7) ? null : lector.GetString(7),
-                    Atendida = !lector.IsDBNull(8) && lector.GetBoolean(8),
-                    FechaCreacion = lector.GetDateTime(9)
-                });
+                lista.Add(Mapear(lector));
             }
             return lista;
         }
 
-        // marca o desmarca una solicitud como atendida
-        public bool MarcarAtendida(int id_solicitud, bool atendida)
+        public SolicitudContacto? ObtenerPorId(int id_solicitud)
         {
             using var conexion = new NpgsqlConnection(cadenaConexion);
             conexion.Open();
             AsegurarTabla(conexion);
 
             using var comando = new NpgsqlCommand(
-                "UPDATE solicitudes_contacto SET atendida = @atendida WHERE id_solicitud = @id_solicitud;", conexion);
+                SelectBase + " WHERE sc.id_solicitud = @id_solicitud;",
+                conexion);
+            comando.Parameters.AddWithValue("id_solicitud", id_solicitud);
+
+            using var lector = comando.ExecuteReader();
+            return lector.Read() ? Mapear(lector) : null;
+        }
+
+        public bool MarcarAtendida(int id_solicitud, bool atendida)
+        {
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using var comando = new NpgsqlCommand(@"
+                UPDATE solicitudes_contacto
+                SET atendida = @atendida,
+                    estado_solicitud = CASE
+                        WHEN @atendida = FALSE AND estado_solicitud <> 'APROBADA' THEN 'PENDIENTE'
+                        WHEN @atendida = TRUE AND estado_solicitud = 'PENDIENTE' THEN 'APROBADA'
+                        ELSE estado_solicitud
+                    END
+                WHERE id_solicitud = @id_solicitud;", conexion);
             comando.Parameters.AddWithValue("atendida", atendida);
             comando.Parameters.AddWithValue("id_solicitud", id_solicitud);
             return comando.ExecuteNonQuery() > 0;
+        }
+
+        public SolicitudContacto? ActualizarEstado(int id_solicitud, string? nuevoEstadoTexto)
+        {
+            string estado = (nuevoEstadoTexto ?? "").Trim().ToUpperInvariant();
+            if (estado != "PENDIENTE" && estado != "APROBADA" && estado != "RECHAZADA")
+            {
+                throw new ArgumentException("El estado_solicitud debe ser PENDIENTE, APROBADA o RECHAZADA.");
+            }
+
+            bool atendida = estado != "PENDIENTE";
+
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using var comando = new NpgsqlCommand(@"
+                UPDATE solicitudes_contacto
+                SET estado_solicitud = @estado,
+                    atendida = @atendida
+                WHERE id_solicitud = @id_solicitud;", conexion);
+            comando.Parameters.AddWithValue("estado", estado);
+            comando.Parameters.AddWithValue("atendida", atendida);
+            comando.Parameters.AddWithValue("id_solicitud", id_solicitud);
+
+            if (comando.ExecuteNonQuery() == 0)
+                return null;
+
+            return ObtenerPorId(id_solicitud);
+        }
+
+        public RespuestaAprobacionSolicitudDTO? AprobarSolicitud(
+            int id_solicitud,
+            AprobarSolicitudDTO? datos,
+            ClienteService clienteService,
+            ProyectoVentaService proyectoService)
+        {
+            var solicitud = ObtenerPorId(id_solicitud);
+            if (solicitud == null) return null;
+
+            string nombreCliente = !string.IsNullOrWhiteSpace(solicitud.Empresa)
+                ? solicitud.Empresa.Trim()
+                : solicitud.Nombre.Trim();
+
+            string sectorNormalizado = string.IsNullOrWhiteSpace(solicitud.Sector)
+                ? "Otro"
+                : ClienteService.NormalizarSector(solicitud.Sector);
+
+            var clienteVinculado = clienteService.Crear(new ClienteRequestDTO
+            {
+                NombreCliente = nombreCliente,
+                Sector = sectorNormalizado,
+                Telefono = solicitud.Telefono,
+                Correo = solicitud.Correo
+            });
+
+            string nombreProyecto = !string.IsNullOrWhiteSpace(datos?.NombreProyecto)
+                ? datos!.NombreProyecto!.Trim()
+                : (!string.IsNullOrWhiteSpace(solicitud.TipoEquipo)
+                    ? $"{solicitud.TipoEquipo.Trim()} — {clienteVinculado.NombreCliente}"
+                    : $"Proyecto en acero inoxidable — {clienteVinculado.NombreCliente}");
+
+            DateTime? fechaCompromiso = ParsearFechaCompromiso(datos?.FechaCompromisoEntrega)
+                ?? ExtraerFechaIsoDeMensaje(solicitud.Mensaje);
+
+            decimal montoCotizado = datos?.MontoCotizado ?? 0m;
+            decimal porcentajeAnticipo = datos?.PorcentajeAnticipo ?? 50m;
+
+            var proyecto = proyectoService.CrearAprobadoDesdeSolicitud(
+                id_solicitud,
+                clienteVinculado.IdCliente,
+                clienteVinculado.NombreCliente,
+                clienteVinculado.Sector,
+                nombreProyecto,
+                montoCotizado,
+                porcentajeAnticipo,
+                fechaCompromiso);
+
+            var solicitudActualizada = ObtenerPorId(id_solicitud)!;
+
+            return new RespuestaAprobacionSolicitudDTO
+            {
+                Solicitud = solicitudActualizada,
+                Proyecto = proyecto
+            };
+        }
+
+        private static DateTime? ParsearFechaCompromiso(string? fechaIso)
+        {
+            if (string.IsNullOrWhiteSpace(fechaIso)) return null;
+            if (DateTime.TryParseExact(
+                    fechaIso.Trim(),
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out DateTime dt))
+            {
+                return dt.Date;
+            }
+            return null;
+        }
+
+        private static DateTime? ExtraerFechaIsoDeMensaje(string? mensaje)
+        {
+            if (string.IsNullOrWhiteSpace(mensaje)) return null;
+            var match = Regex.Match(mensaje, @"\((20\d{2}-\d{2}-\d{2})\)");
+            if (match.Success &&
+                DateTime.TryParseExact(
+                    match.Groups[1].Value,
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out DateTime dt))
+            {
+                return dt.Date;
+            }
+            return null;
+        }
+
+        private static SolicitudContacto Mapear(NpgsqlDataReader lector)
+        {
+            string? folioProy = null;
+            int? idProy = lector.IsDBNull(11) ? null : lector.GetInt32(11);
+            if (idProy.HasValue)
+            {
+                int numFolio = lector.IsDBNull(12) ? idProy.Value : lector.GetInt32(12);
+                DateTime fechaProy = lector.IsDBNull(13) ? DateTime.Now : lector.GetDateTime(13);
+                folioProy = ProyectoVentaService.FormatearCodigoFolio(numFolio, fechaProy);
+            }
+
+            string estado = lector.IsDBNull(10) ? "PENDIENTE" : lector.GetString(10);
+            if (idProy.HasValue && estado == "PENDIENTE")
+            {
+                estado = "APROBADA";
+            }
+
+            return new SolicitudContacto
+            {
+                IdSolicitud = lector.GetInt32(0),
+                Nombre = lector.GetString(1),
+                Empresa = lector.IsDBNull(2) ? null : lector.GetString(2),
+                Correo = lector.GetString(3),
+                Telefono = lector.GetString(4),
+                Sector = lector.IsDBNull(5) ? null : lector.GetString(5),
+                TipoEquipo = lector.IsDBNull(6) ? null : lector.GetString(6),
+                Mensaje = lector.IsDBNull(7) ? null : lector.GetString(7),
+                Atendida = !lector.IsDBNull(8) && lector.GetBoolean(8),
+                FechaCreacion = lector.GetDateTime(9),
+                EstadoSolicitud = estado,
+                IdProyecto = idProy,
+                FolioProyecto = folioProy
+            };
         }
     }
 }
