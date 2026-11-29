@@ -331,58 +331,6 @@ function obtenerSugerenciasTermicas(sector, tipoEquipo) {
   return [...chaquetas, ...otrosTermicos, ...ambiente];
 }
 
-function extraerLitrosNumericos(capacidadTexto) {
-  if (!capacidadTexto) return 0;
-  const digitos = String(capacidadTexto).replace(/\D/g, '');
-  return digitos ? Number(digitos) : 0;
-}
-
-// Lead time dinámico según tipo de equipo y volumen seleccionado (> 5,000 L)
-function calcularTiempoMinimoFabricacion(tipoEquipo, capacidadTexto) {
-  const textoEquipo = (tipoEquipo || '').toLowerCase();
-  const esAgitador = textoEquipo.includes('agitador');
-
-  let diasBase = 30;
-  let semanasBase = 4;
-
-  if (esAgitador) {
-    diasBase = 15;
-    semanasBase = 2;
-  } else if (textoEquipo.includes('reactor')) {
-    diasBase = 45;
-    semanasBase = 7;
-  } else if (
-    textoEquipo.includes('enchaquetado') ||
-    textoEquipo.includes('mezcladora') ||
-    textoEquipo.includes('listón') ||
-    textoEquipo.includes('liston')
-  ) {
-    diasBase = 40;
-    semanasBase = 6;
-  } else if (textoEquipo.includes('tanque') || textoEquipo.includes('marmita')) {
-    diasBase = 30;
-    semanasBase = 4;
-  }
-
-  const litros = extraerLitrosNumericos(capacidadTexto);
-  const aplicaExtraCapacidad = !esAgitador && litros > 5000;
-  const diasTotales = diasBase + (aplicaExtraCapacidad ? 15 : 0);
-  const semanasAprox = semanasBase + (aplicaExtraCapacidad ? 2 : 0);
-
-  const fechaMin = new Date();
-  fechaMin.setHours(0, 0, 0, 0);
-  fechaMin.setDate(fechaMin.getDate() + diasTotales);
-  const anio = fechaMin.getFullYear();
-  const mes = String(fechaMin.getMonth() + 1).padStart(2, '0');
-  const dia = String(fechaMin.getDate()).padStart(2, '0');
-
-  return {
-    diasTotales,
-    semanasAprox,
-    fechaMinIso: `${anio}-${mes}-${dia}`,
-  };
-}
-
 function construirResumenGuiadoPaso3(datos) {
   const partes = [];
   if (datos.producto_procesar && datos.producto_procesar.trim()) {
@@ -390,11 +338,6 @@ function construirResumenGuiadoPaso3(datos) {
   }
   if (datos.condiciones_termicas && datos.condiciones_termicas.trim()) {
     partes.push(`Condiciones térmicas: ${datos.condiciones_termicas.trim()}`);
-  }
-  if (datos.fecha_por_definir) {
-    partes.push('Fecha deseada: A definir con ingeniería');
-  } else if (datos.fecha_deseada_entrega) {
-    partes.push(`Fecha deseada: ${formatearFechaLargaMx(datos.fecha_deseada_entrega)}`);
   }
   return partes.join(' | ');
 }
@@ -437,7 +380,7 @@ function construirDetalleEspecificaciones(tipoFondo, especificaciones) {
     : base;
 }
 
-// Ventana conversacional sobre fondo blanco limpio
+// Ventana conversacional con barra superior de pestañas tipo navegador y altura fija sin scroll interno
 function VentanaAsistenteBlanca({
   paso,
   setPaso,
@@ -452,12 +395,7 @@ function VentanaAsistenteBlanca({
 }) {
   const [avisoPaso3, setAvisoPaso3] = useState('');
   const inputPersonalizadoRef = useRef(null);
-  const idCheckboxFechaFlex = compacto ? 'lx-fecha-flex-compact' : 'lx-fecha-flex-main';
 
-  const leadTime = calcularTiempoMinimoFabricacion(
-    datosChat.tipo_equipo,
-    datosChat.capacidad_litros
-  );
   const sugerenciasProducto = obtenerSugerenciasProductos(
     datosChat.sector,
     datosChat.tipo_equipo
@@ -520,16 +458,6 @@ function VentanaAsistenteBlanca({
       }
       return;
     }
-    if (
-      !datosChat.fecha_por_definir &&
-      datosChat.fecha_deseada_entrega &&
-      datosChat.fecha_deseada_entrega < leadTime.fechaMinIso
-    ) {
-      setAvisoPaso3(
-        `La fecha deseada respeta un mínimo estimado de ${leadTime.semanasAprox} semanas de fabricación.`
-      );
-      return;
-    }
     setAvisoPaso3('');
     setPaso(4);
   };
@@ -547,499 +475,494 @@ function VentanaAsistenteBlanca({
   if (datosChat.condiciones_termicas.trim()) {
     lineasWhatsapp.push(`- Condiciones térmicas: ${datosChat.condiciones_termicas.trim()}`);
   }
-  if (datosChat.fecha_por_definir) {
-    lineasWhatsapp.push('- Fecha deseada: A definir con ingeniería');
-  } else if (datosChat.fecha_deseada_entrega) {
-    lineasWhatsapp.push(
-      `- Fecha deseada: ${formatearFechaLargaMx(datosChat.fecha_deseada_entrega)}`
-    );
-  }
   lineasWhatsapp.push(`- Empresa: ${datosChat.empresa || datosChat.nombre}`);
   const textoWhatsapp = encodeURIComponent(lineasWhatsapp.join('\n'));
 
+  // Estados de las 3 pestañas secuenciales superiores (1. Sector, 2. Equipo, 3. Especificaciones)
+  const paso1Completado = Boolean(datosChat.sector);
+  const paso2Completado = paso1Completado && Boolean(datosChat.tipo_equipo);
+  const paso3Completado =
+    paso2Completado && Boolean(datosChat.capacidad_litros && datosChat.capacidad_litros.trim());
+
+  const pestanasProgreso = [
+    {
+      numero: 1,
+      etiquetaBase: '1. Sector',
+      completada: paso1Completado && (paso !== 1 || estadoEnvio === 'exito'),
+      activa: estadoEnvio !== 'exito' && paso === 1,
+      bloqueada: estadoEnvio === 'exito',
+      valorResumen: datosChat.sector,
+    },
+    {
+      numero: 2,
+      etiquetaBase: '2. Equipo',
+      completada: paso2Completado && (paso !== 2 || estadoEnvio === 'exito'),
+      activa: estadoEnvio !== 'exito' && paso === 2,
+      bloqueada: estadoEnvio === 'exito' || (!paso2Completado && paso < 2),
+      valorResumen: datosChat.tipo_equipo,
+    },
+    {
+      numero: 3,
+      etiquetaBase: '3. Especificaciones',
+      completada: paso3Completado && (paso !== 3 || estadoEnvio === 'exito'),
+      activa: estadoEnvio !== 'exito' && paso === 3,
+      bloqueada: estadoEnvio === 'exito' || (!paso3Completado && paso < 3),
+      valorResumen: datosChat.capacidad_litros
+        ? `${datosChat.capacidad_litros} · ${datosChat.tipo_fondo}`
+        : '',
+    },
+  ];
+
+  const mostrarBotonRegresar = estadoEnvio !== 'exito' && paso >= 2;
+
   return (
-    <div className={`lx-chat-window ${compacto ? 'lx-chat-window-compact' : ''}`}>
-      <div className="lx-chat-topbar">
-        <span className="lx-chat-topbar-title">Asistente de Ingeniería Luxman</span>
-        {estadoEnvio !== 'exito' && (
-          <span className="lx-chat-step-indicator">0{paso} / 04</span>
+    <div className={`lx-chat-shell ${compacto ? 'lx-chat-shell-compact' : ''}`}>
+      {/* Barra superior de pestañas tipo navegador pegada al borde superior del contenedor blanco */}
+      <div className="lx-chat-tabs-bar" role="tablist" aria-label="Progreso de cotización">
+        <div className="lx-chat-tabs-left">
+          {pestanasProgreso.map((tab) => {
+            const puedeIrAPaso = tab.completada && estadoEnvio !== 'exito';
+            const claseEstadoTab = tab.activa
+              ? 'activa'
+              : tab.completada
+              ? 'completada'
+              : 'bloqueada';
+
+            return (
+              <button
+                key={tab.numero}
+                type="button"
+                role="tab"
+                aria-selected={tab.activa}
+                disabled={!puedeIrAPaso && !tab.activa}
+                onClick={() => {
+                  if (puedeIrAPaso) {
+                    setAvisoPaso3('');
+                    setPaso(tab.numero);
+                  }
+                }}
+                className={`lx-browser-tab ${claseEstadoTab}`}
+                title={
+                  puedeIrAPaso
+                    ? `Modificar ${tab.etiquetaBase}: ${tab.valorResumen}`
+                    : tab.etiquetaBase
+                }
+              >
+                {tab.completada ? (
+                  <>
+                    <span className="lx-tab-check" aria-hidden="true">
+                      ✓
+                    </span>
+                    <span className="lx-tab-value">{tab.valorResumen}</span>
+                    {estadoEnvio !== 'exito' && (
+                      <span className="lx-tab-modify">Modificar</span>
+                    )}
+                  </>
+                ) : (
+                  <span className="lx-tab-label">{tab.etiquetaBase}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {mostrarBotonRegresar && (
+          <button
+            type="button"
+            onClick={() => {
+              setAvisoPaso3('');
+              setPaso((prev) => Math.max(1, prev - 1));
+            }}
+            className="lx-browser-tab lx-browser-tab-back"
+          >
+            <ArrowLeft size={14} />
+            <span>Regresar</span>
+          </button>
         )}
       </div>
 
-      <div className="lx-chat-body">
-        <div className="lx-chat-prompt">
-          Indica las especificaciones generales de tu equipo para preparar tu propuesta técnica.
+      <div
+        className={`lx-chat-window ${compacto ? 'lx-chat-window-compact' : ''} ${
+          mostrarBotonRegresar ? 'con-tab-derecha' : ''
+        }`}
+      >
+        <div className="lx-chat-topbar">
+          <span className="lx-chat-topbar-title">Asistente de Ingeniería Luxman</span>
+          {estadoEnvio !== 'exito' && (
+            <span className="lx-chat-step-indicator">Paso 0{paso} / 04</span>
+          )}
         </div>
 
-        {paso > 1 && datosChat.sector && (
-          <div className="lx-chat-summary-row">
-            <span className="lx-chat-summary-key">Sector</span>
-            <span className="lx-chat-summary-val">{datosChat.sector}</span>
+        <div className="lx-chat-body">
+          <div className="lx-chat-prompt">
+            Indica las especificaciones generales de tu equipo para preparar tu propuesta técnica.
           </div>
-        )}
 
-        {paso > 2 && datosChat.tipo_equipo && (
-          <div className="lx-chat-summary-row">
-            <span className="lx-chat-summary-key">Equipo</span>
-            <span className="lx-chat-summary-val">{datosChat.tipo_equipo}</span>
-          </div>
-        )}
-
-        {paso > 3 && datosChat.capacidad_litros && (
-          <div className="lx-chat-summary-row">
-            <span className="lx-chat-summary-key">Especificación</span>
-            <span className="lx-chat-summary-val">
-              {datosChat.capacidad_litros} · Fondo {datosChat.tipo_fondo}
-            </span>
-          </div>
-        )}
-
-        {paso > 3 && resumenGuiadoPaso3 && (
-          <div className="lx-chat-summary-row">
-            <span className="lx-chat-summary-key">Proceso</span>
-            <span className="lx-chat-summary-val">{resumenGuiadoPaso3}</span>
-          </div>
-        )}
-
-        {estadoEnvio === 'exito' ? (
-          <div className="lx-chat-success">
-            <div className="lx-chat-success-head">
-              <CheckCircle2 size={20} />
-              <span>Solicitud #{idSolicitudCreada} registrada correctamente</span>
-            </div>
-
-            <div className="lx-chat-success-table">
-              <div>
-                <span>Contacto</span>
-                <strong>
-                  {datosChat.nombre}
-                  {datosChat.empresa ? ` — ${datosChat.empresa}` : ''}
-                </strong>
+          {estadoEnvio === 'exito' ? (
+            <div className="lx-chat-success">
+              <div className="lx-chat-success-head">
+                <CheckCircle2 size={20} />
+                <span>Solicitud #{idSolicitudCreada} registrada correctamente</span>
               </div>
-              <div>
-                <span>Requerimiento</span>
-                <strong>
-                  {datosChat.sector} · {datosChat.tipo_equipo} ({datosChat.capacidad_litros})
-                </strong>
-              </div>
-              <div>
-                <span>Fondo / Proceso</span>
-                <strong>
-                  Fondo {datosChat.tipo_fondo}
-                  {resumenGuiadoPaso3 ? ` · ${resumenGuiadoPaso3}` : ''}
-                </strong>
-              </div>
-              <div>
-                <span>Datos de respuesta</span>
-                <strong>
-                  +52 {datosChat.telefono} · {datosChat.correo}
-                </strong>
-              </div>
-            </div>
 
-            <div className="lx-chat-actions-end">
-              <a
-                href={`https://wa.me/${DATOS_CONTACTO.whatsapp_numero}?text=${textoWhatsapp}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="lx-btn-whatsapp"
-              >
-                <Phone size={15} />
-                <span>Abrir WhatsApp directo</span>
-              </a>
-              <button
-                type="button"
-                onClick={alReiniciar}
-                className="lx-btn-outline-lightmode"
-              >
-                <RotateCcw size={14} />
-                <span>Nueva solicitud</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            {paso === 1 && (
-              <div className="lx-chat-stage">
-                <div className="lx-chat-question">1. Selecciona el sector industrial</div>
-                <div className="lx-chat-grid">
-                  {OPCIONES_SECTOR_CHAT.map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      className={`lx-chat-choice ${datosChat.sector === sec ? 'activo' : ''}`}
-                      onClick={() => {
-                        setDatosChat((prev) => ({ ...prev, sector: sec }));
-                        setPaso(2);
-                      }}
-                    >
-                      <span>{sec}</span>
-                      <ChevronRight size={15} />
-                    </button>
-                  ))}
+              <div className="lx-chat-success-table">
+                <div>
+                  <span>Contacto</span>
+                  <strong>
+                    {datosChat.nombre}
+                    {datosChat.empresa ? ` — ${datosChat.empresa}` : ''}
+                  </strong>
+                </div>
+                <div>
+                  <span>Requerimiento</span>
+                  <strong>
+                    {datosChat.sector} · {datosChat.tipo_equipo} ({datosChat.capacidad_litros})
+                  </strong>
+                </div>
+                <div>
+                  <span>Fondo / Proceso</span>
+                  <strong>
+                    Fondo {datosChat.tipo_fondo}
+                    {resumenGuiadoPaso3 ? ` · ${resumenGuiadoPaso3}` : ''}
+                  </strong>
+                </div>
+                <div>
+                  <span>Datos de respuesta</span>
+                  <strong>
+                    +52 {datosChat.telefono} · {datosChat.correo}
+                  </strong>
                 </div>
               </div>
-            )}
 
-            {paso === 2 && (
-              <div className="lx-chat-stage">
-                <div className="lx-chat-question">2. Selecciona el tipo de equipo requerido</div>
-                <div className="lx-chat-grid">
-                  {OPCIONES_EQUIPO_CHAT.map((eq) => (
-                    <button
-                      key={eq}
-                      type="button"
-                      className={`lx-chat-choice ${datosChat.tipo_equipo === eq ? 'activo' : ''}`}
-                      onClick={() => {
-                        setDatosChat((prev) => ({ ...prev, tipo_equipo: eq }));
-                        setPaso(3);
-                      }}
-                    >
-                      <span>{eq}</span>
-                      <ChevronRight size={15} />
-                    </button>
-                  ))}
-                </div>
+              <div className="lx-chat-actions-end">
+                <a
+                  href={`https://wa.me/${DATOS_CONTACTO.whatsapp_numero}?text=${textoWhatsapp}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="lx-btn-whatsapp"
+                >
+                  <Phone size={15} />
+                  <span>Abrir WhatsApp directo</span>
+                </a>
                 <button
                   type="button"
-                  className="lx-chat-back"
-                  onClick={() => setPaso(1)}
+                  onClick={alReiniciar}
+                  className="lx-btn-outline-lightmode"
                 >
-                  <ArrowLeft size={14} /> Volver al paso anterior
+                  <RotateCcw size={14} />
+                  <span>Nueva solicitud</span>
                 </button>
               </div>
-            )}
-
-            {paso === 3 && (
-              <form onSubmit={avanzarPaso3} className="lx-chat-stage">
-                <div className="lx-chat-question">
-                  3. Capacidad aproximada en litros y detalles del proceso
+            </div>
+          ) : (
+            <>
+              {paso === 1 && (
+                <div className="lx-chat-stage">
+                  <div className="lx-chat-question">1. Selecciona el sector industrial</div>
+                  <div className="lx-chat-grid lx-chat-grid-spacious">
+                    {OPCIONES_SECTOR_CHAT.map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        className={`lx-chat-choice ${datosChat.sector === sec ? 'activo' : ''}`}
+                        onClick={() => {
+                          setDatosChat((prev) => ({ ...prev, sector: sec }));
+                          setPaso(2);
+                        }}
+                      >
+                        <span>{sec}</span>
+                        <ChevronRight size={15} />
+                      </button>
+                    ))}
+                  </div>
                 </div>
+              )}
 
-                <div className="lx-cap-presets">
-                  {CAPACIDADES_RAPIDAS.map((cap) => (
+              {paso === 2 && (
+                <div className="lx-chat-stage">
+                  <div className="lx-chat-question">2. Selecciona el tipo de equipo requerido</div>
+                  <div className="lx-chat-grid lx-chat-grid-spacious">
+                    {OPCIONES_EQUIPO_CHAT.map((eq) => (
+                      <button
+                        key={eq}
+                        type="button"
+                        className={`lx-chat-choice ${datosChat.tipo_equipo === eq ? 'activo' : ''}`}
+                        onClick={() => {
+                          setDatosChat((prev) => ({ ...prev, tipo_equipo: eq }));
+                          setPaso(3);
+                        }}
+                      >
+                        <span>{eq}</span>
+                        <ChevronRight size={15} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {paso === 3 && (
+                <form onSubmit={avanzarPaso3} className="lx-chat-stage">
+                  <div className="lx-chat-question">
+                    3. Capacidad aproximada en litros y detalles del proceso
+                  </div>
+
+                  <div className="lx-cap-presets">
+                    {CAPACIDADES_RAPIDAS.map((cap) => (
+                      <button
+                        key={cap}
+                        type="button"
+                        onClick={() => seleccionarCapacidadRapida(cap)}
+                        className={`lx-cap-btn ${
+                          !datosChat.es_capacidad_personalizada &&
+                          datosChat.capacidad_litros === cap
+                            ? 'activo'
+                            : ''
+                        }`}
+                      >
+                        {cap}
+                      </button>
+                    ))}
                     <button
-                      key={cap}
                       type="button"
-                      onClick={() => seleccionarCapacidadRapida(cap)}
-                      className={`lx-cap-btn ${
-                        !datosChat.es_capacidad_personalizada &&
-                        datosChat.capacidad_litros === cap
-                          ? 'activo'
-                          : ''
+                      onClick={activarCapacidadPersonalizada}
+                      className={`lx-cap-btn lx-cap-btn-custom ${
+                        datosChat.es_capacidad_personalizada ? 'activo' : ''
                       }`}
                     >
-                      {cap}
+                      Personalizado
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={activarCapacidadPersonalizada}
-                    className={`lx-cap-btn lx-cap-btn-custom ${
-                      datosChat.es_capacidad_personalizada ? 'activo' : ''
-                    }`}
-                  >
-                    Personalizado
-                  </button>
-                </div>
 
-                {datosChat.es_capacidad_personalizada && (
-                  <div className="lx-custom-cap-box mb-3">
-                    <label className="lx-custom-cap-label">
-                      Volumen personalizado en litros (solo números):
-                    </label>
-                    <div className="lx-custom-cap-row">
-                      <input
-                        ref={inputPersonalizadoRef}
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={7}
-                        placeholder="Ej. 3500"
-                        className="form-control lx-field-input lx-custom-cap-input"
-                        value={datosChat.litros_personalizados}
-                        onChange={manejarCambioLitrosPersonalizados}
-                      />
-                      <span className="lx-custom-cap-suffix">L</span>
-                    </div>
-                  </div>
-                )}
-
-                <div className="row g-3 mb-3">
-                  <div className="col-sm-6">
-                    <label className="lx-field-label">Capacidad requerida *</label>
-                    <input
-                      type="text"
-                      readOnly
-                      tabIndex={-1}
-                      placeholder="Selecciona una opción arriba"
-                      className="form-control lx-field-input lx-field-readonly"
-                      value={datosChat.capacidad_litros}
-                    />
-                  </div>
-                  <div className="col-sm-6">
-                    <label className="lx-field-label">Tipo de fondo</label>
-                    <select
-                      className="form-select lx-field-input"
-                      value={datosChat.tipo_fondo}
-                      onChange={(e) =>
-                        setDatosChat((prev) => ({ ...prev, tipo_fondo: e.target.value }))
-                      }
-                    >
-                      {FONDOS_SUGERIDOS.map((f) => (
-                        <option key={f} value={f}>
-                          {f}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {/* 1. Producto a procesar con sugerencias dinámicas según sector / equipo */}
-                <div className="lx-guided-field mb-3">
-                  <label className="lx-field-label">Producto a procesar</label>
-                  <div className="lx-suggest-chips">
-                    {sugerenciasProducto.map((sug) => (
-                      <button
-                        key={sug}
-                        type="button"
-                        onClick={() =>
-                          setDatosChat((prev) => ({ ...prev, producto_procesar: sug }))
-                        }
-                        className={`lx-suggest-chip ${
-                          datosChat.producto_procesar === sug ? 'activo' : ''
-                        }`}
-                      >
-                        {sug}
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    type="text"
-                    maxLength={250}
-                    placeholder="Selecciona una sugerencia o escribe el producto"
-                    className="form-control lx-field-input"
-                    value={datosChat.producto_procesar}
-                    onChange={(e) =>
-                      setDatosChat((prev) => ({
-                        ...prev,
-                        producto_procesar: e.target.value,
-                      }))
-                    }
-                  />
-                </div>
-
-                {/* 2. Condiciones térmicas con sugerencias dinámicas según sector y equipo */}
-                <div className="lx-guided-field mb-3">
-                  <label className="lx-field-label">Condiciones térmicas</label>
-                  <div className="lx-suggest-chips">
-                    {sugerenciasTermicas.map((term) => (
-                      <button
-                        key={term}
-                        type="button"
-                        onClick={() =>
-                          setDatosChat((prev) => ({ ...prev, condiciones_termicas: term }))
-                        }
-                        className={`lx-suggest-chip ${
-                          datosChat.condiciones_termicas === term ? 'activo' : ''
-                        }`}
-                      >
-                        {term}
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    type="text"
-                    maxLength={250}
-                    placeholder="Selecciona una condición térmica o escríbela"
-                    className="form-control lx-field-input"
-                    value={datosChat.condiciones_termicas}
-                    onChange={(e) =>
-                      setDatosChat((prev) => ({
-                        ...prev,
-                        condiciones_termicas: e.target.value,
-                      }))
-                    }
-                  />
-                </div>
-
-                {/* 3. Fecha deseada de entrega con lead time dinámico y opción flexible */}
-                <div className="lx-guided-field mb-3">
-                  <div className="lx-date-header-row">
-                    <label className="lx-field-label mb-0">Fecha deseada de entrega</label>
-                    <div className="form-check lx-date-flex-check mb-0">
-                      <input
-                        id={idCheckboxFechaFlex}
-                        type="checkbox"
-                        className="form-check-input lx-date-flex-input"
-                        checked={Boolean(datosChat.fecha_por_definir)}
-                        onChange={(e) => {
-                          const marcado = e.target.checked;
-                          setAvisoPaso3('');
-                          setDatosChat((prev) => ({
-                            ...prev,
-                            fecha_por_definir: marcado,
-                            fecha_deseada_entrega: marcado ? '' : prev.fecha_deseada_entrega,
-                          }));
-                        }}
-                      />
-                      <label
-                        htmlFor={idCheckboxFechaFlex}
-                        className="form-check-label lx-date-flex-label"
-                      >
-                        A definir con ingeniería / Solo presupuesto
-                      </label>
-                    </div>
-                  </div>
-
-                  <input
-                    type="date"
-                    min={leadTime.fechaMinIso}
-                    disabled={Boolean(datosChat.fecha_por_definir)}
-                    className="form-control lx-field-input lx-date-input"
-                    value={datosChat.fecha_deseada_entrega}
-                    onChange={(e) => {
-                      setAvisoPaso3('');
-                      setDatosChat((prev) => ({
-                        ...prev,
-                        fecha_deseada_entrega: e.target.value,
-                      }));
-                    }}
-                  />
-
-                  <div className="lx-leadtime-note">
-                    Tiempo mínimo estimado de fabricación: <strong>{leadTime.semanasAprox} semanas</strong> (fecha definitiva sujeta a aprobación y anticipo).
-                  </div>
-                </div>
-
-                {avisoPaso3 && (
-                  <div className="lx-error-inline mb-3">
-                    <AlertTriangle size={16} className="flex-shrink-0 mt-1" />
-                    <span>{avisoPaso3}</span>
-                  </div>
-                )}
-
-                <div className="lx-chat-stage-footer">
-                  <button
-                    type="button"
-                    className="lx-chat-back"
-                    onClick={() => setPaso(2)}
-                  >
-                    <ArrowLeft size={14} /> Anterior
-                  </button>
-                  <button type="submit" className="lx-btn-navy">
-                    <span>Continuar</span>
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {paso === 4 && (
-              <form onSubmit={alEnviarSolicitud} className="lx-chat-stage">
-                <div className="lx-chat-question">4. Datos de contacto empresarial</div>
-
-                <div className="row g-3 mb-3">
-                  <div className="col-sm-6">
-                    <label className="lx-field-label">Nombre *</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={150}
-                      placeholder="Nombre y apellido"
-                      className="form-control lx-field-input"
-                      value={datosChat.nombre}
-                      onChange={(e) =>
-                        setDatosChat((prev) => ({ ...prev, nombre: e.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className="col-sm-6">
-                    <label className="lx-field-label">Empresa</label>
-                    <input
-                      type="text"
-                      maxLength={150}
-                      placeholder="Razón social o empresa"
-                      className="form-control lx-field-input"
-                      value={datosChat.empresa}
-                      onChange={(e) =>
-                        setDatosChat((prev) => ({ ...prev, empresa: e.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className="col-sm-6">
-                    <label className="lx-field-label">Teléfono *</label>
-                    <div className="input-group lx-phone-group">
-                      <span className="input-group-text lx-phone-prefix">🇲🇽 +52</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]{10}"
-                        required
-                        minLength={10}
-                        maxLength={10}
-                        placeholder="55 1234 5678"
-                        className="form-control lx-field-input"
-                        value={datosChat.telefono}
-                        onChange={(e) => {
-                          const soloNumeros = e.target.value.replace(/\D/g, '').slice(0, 10);
-                          setDatosChat((prev) => ({ ...prev, telefono: soloNumeros }));
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <div className="col-sm-6">
-                    <label className="lx-field-label">Correo electrónico *</label>
-                    <input
-                      type="email"
-                      required
-                      maxLength={150}
-                      placeholder="correo@empresa.com"
-                      className="form-control lx-field-input"
-                      value={datosChat.correo}
-                      onChange={(e) =>
-                        setDatosChat((prev) => ({ ...prev, correo: e.target.value }))
-                      }
-                    />
-                  </div>
-                </div>
-
-                {errorEnvio && (
-                  <div className="lx-error-inline mb-3">
-                    <AlertTriangle size={16} className="flex-shrink-0 mt-1" />
-                    <span>{errorEnvio}</span>
-                  </div>
-                )}
-
-                <div className="lx-chat-stage-footer">
-                  <button
-                    type="button"
-                    className="lx-chat-back"
-                    onClick={() => setPaso(3)}
-                  >
-                    <ArrowLeft size={14} /> Anterior
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={estadoEnvio === 'enviando'}
-                    className="lx-btn-navy"
-                  >
-                    {estadoEnvio === 'enviando' ? (
-                      <>
-                        <Loader2 size={15} className="spin" />
-                        <span>Enviando...</span>
-                      </>
-                    ) : (
-                      <>
-                        <SendHorizontal size={15} />
-                        <span>Enviar solicitud</span>
-                      </>
+                    {datosChat.es_capacidad_personalizada && (
+                      <div className="lx-custom-cap-inline">
+                        <input
+                          ref={inputPersonalizadoRef}
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={7}
+                          placeholder="Litros (ej. 3500)"
+                          className="form-control lx-field-input lx-custom-cap-input"
+                          value={datosChat.litros_personalizados}
+                          onChange={manejarCambioLitrosPersonalizados}
+                        />
+                        <span className="lx-custom-cap-suffix">L</span>
+                      </div>
                     )}
-                  </button>
-                </div>
-              </form>
-            )}
-          </>
-        )}
+                  </div>
+
+                  <div className="row g-3 mb-3">
+                    <div className="col-sm-6">
+                      <label className="lx-field-label">Capacidad requerida *</label>
+                      <input
+                        type="text"
+                        readOnly
+                        tabIndex={-1}
+                        placeholder="Selecciona una opción arriba"
+                        className="form-control lx-field-input lx-field-readonly"
+                        value={datosChat.capacidad_litros}
+                      />
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="lx-field-label">Tipo de fondo</label>
+                      <select
+                        className="form-select lx-field-input"
+                        value={datosChat.tipo_fondo}
+                        onChange={(e) =>
+                          setDatosChat((prev) => ({ ...prev, tipo_fondo: e.target.value }))
+                        }
+                      >
+                        {FONDOS_SUGERIDOS.map((f) => (
+                          <option key={f} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* 1. Producto a procesar con sugerencias dinámicas según sector / equipo */}
+                  <div className="lx-guided-field mb-3">
+                    <label className="lx-field-label">Producto a procesar</label>
+                    <div className="lx-suggest-chips">
+                      {sugerenciasProducto.map((sug) => (
+                        <button
+                          key={sug}
+                          type="button"
+                          onClick={() =>
+                            setDatosChat((prev) => ({ ...prev, producto_procesar: sug }))
+                          }
+                          className={`lx-suggest-chip ${
+                            datosChat.producto_procesar === sug ? 'activo' : ''
+                          }`}
+                        >
+                          {sug}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={250}
+                      placeholder="Selecciona una sugerencia o escribe el producto"
+                      className="form-control lx-field-input"
+                      value={datosChat.producto_procesar}
+                      onChange={(e) =>
+                        setDatosChat((prev) => ({
+                          ...prev,
+                          producto_procesar: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+
+                  {/* 2. Condiciones térmicas con sugerencias dinámicas según sector y equipo */}
+                  <div className="lx-guided-field mb-2">
+                    <label className="lx-field-label">Condiciones térmicas</label>
+                    <div className="lx-suggest-chips">
+                      {sugerenciasTermicas.map((term) => (
+                        <button
+                          key={term}
+                          type="button"
+                          onClick={() =>
+                            setDatosChat((prev) => ({ ...prev, condiciones_termicas: term }))
+                          }
+                          className={`lx-suggest-chip ${
+                            datosChat.condiciones_termicas === term ? 'activo' : ''
+                          }`}
+                        >
+                          {term}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={250}
+                      placeholder="Selecciona una condición térmica o escríbela"
+                      className="form-control lx-field-input"
+                      value={datosChat.condiciones_termicas}
+                      onChange={(e) =>
+                        setDatosChat((prev) => ({
+                          ...prev,
+                          condiciones_termicas: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+
+                  {avisoPaso3 && (
+                    <div className="lx-error-inline mb-2">
+                      <AlertTriangle size={16} className="flex-shrink-0 mt-1" />
+                      <span>{avisoPaso3}</span>
+                    </div>
+                  )}
+
+                  <div className="lx-chat-stage-footer">
+                    <button type="submit" className="lx-btn-navy">
+                      <span>Continuar</span>
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {paso === 4 && (
+                <form onSubmit={alEnviarSolicitud} className="lx-chat-stage">
+                  <div className="lx-chat-question">4. Datos de contacto empresarial</div>
+
+                  <div className="row g-3 mb-3">
+                    <div className="col-sm-6">
+                      <label className="lx-field-label">Nombre *</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={150}
+                        placeholder="Nombre y apellido"
+                        className="form-control lx-field-input"
+                        value={datosChat.nombre}
+                        onChange={(e) =>
+                          setDatosChat((prev) => ({ ...prev, nombre: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="lx-field-label">Empresa</label>
+                      <input
+                        type="text"
+                        maxLength={150}
+                        placeholder="Razón social o empresa"
+                        className="form-control lx-field-input"
+                        value={datosChat.empresa}
+                        onChange={(e) =>
+                          setDatosChat((prev) => ({ ...prev, empresa: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="lx-field-label">Teléfono *</label>
+                      <div className="input-group lx-phone-group">
+                        <span className="input-group-text lx-phone-prefix">🇲🇽 +52</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]{10}"
+                          required
+                          minLength={10}
+                          maxLength={10}
+                          placeholder="55 1234 5678"
+                          className="form-control lx-field-input"
+                          value={datosChat.telefono}
+                          onChange={(e) => {
+                            const soloNumeros = e.target.value.replace(/\D/g, '').slice(0, 10);
+                            setDatosChat((prev) => ({ ...prev, telefono: soloNumeros }));
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="lx-field-label">Correo electrónico *</label>
+                      <input
+                        type="email"
+                        required
+                        maxLength={150}
+                        placeholder="correo@empresa.com"
+                        className="form-control lx-field-input"
+                        value={datosChat.correo}
+                        onChange={(e) =>
+                          setDatosChat((prev) => ({ ...prev, correo: e.target.value }))
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {errorEnvio && (
+                    <div className="lx-error-inline mb-3">
+                      <AlertTriangle size={16} className="flex-shrink-0 mt-1" />
+                      <span>{errorEnvio}</span>
+                    </div>
+                  )}
+
+                  <div className="lx-chat-stage-footer">
+                    <button
+                      type="submit"
+                      disabled={estadoEnvio === 'enviando'}
+                      className="lx-btn-navy"
+                    >
+                      {estadoEnvio === 'enviando' ? (
+                        <>
+                          <Loader2 size={15} className="spin" />
+                          <span>Enviando...</span>
+                        </>
+                      ) : (
+                        <>
+                          <SendHorizontal size={15} />
+                          <span>Enviar solicitud</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1067,28 +990,11 @@ function LandingPage() {
     tipo_fondo: 'Cónico',
     producto_procesar: '',
     condiciones_termicas: '',
-    fecha_deseada_entrega: '',
-    fecha_por_definir: false,
     nombre: '',
     empresa: '',
     telefono: '',
     correo: '',
   });
-
-  // Limpia automáticamente la fecha deseada si al cambiar equipo o capacidad queda por debajo del nuevo mínimo
-  useEffect(() => {
-    if (!datosChat.fecha_deseada_entrega) return;
-    const { fechaMinIso } = calcularTiempoMinimoFabricacion(
-      datosChat.tipo_equipo,
-      datosChat.capacidad_litros
-    );
-    if (datosChat.fecha_deseada_entrega < fechaMinIso) {
-      setDatosChat((prev) => ({
-        ...prev,
-        fecha_deseada_entrega: '',
-      }));
-    }
-  }, [datosChat.tipo_equipo, datosChat.capacidad_litros, datosChat.fecha_deseada_entrega]);
   const [estadoEnvioChat, setEstadoEnvioChat] = useState('inicial');
   const [errorEnvioChat, setErrorEnvioChat] = useState('');
   const [idSolicitudCreada, setIdSolicitudCreada] = useState(null);
@@ -1207,8 +1113,6 @@ function LandingPage() {
       tipo_fondo: 'Cónico',
       producto_procesar: '',
       condiciones_termicas: '',
-      fecha_deseada_entrega: '',
-      fecha_por_definir: false,
       nombre: '',
       empresa: '',
       telefono: '',
@@ -1243,13 +1147,6 @@ function LandingPage() {
     }
     if (datosChat.condiciones_termicas.trim()) {
       lineasMensaje.push(`Condiciones térmicas: ${datosChat.condiciones_termicas.trim()}`);
-    }
-    if (datosChat.fecha_por_definir) {
-      lineasMensaje.push('Fecha deseada: A definir con ingeniería');
-    } else if (datosChat.fecha_deseada_entrega) {
-      lineasMensaje.push(
-        `Fecha deseada de entrega: ${formatearFechaLargaMx(datosChat.fecha_deseada_entrega)} (${datosChat.fecha_deseada_entrega})`
-      );
     }
 
     const payload = {
