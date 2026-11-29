@@ -88,7 +88,7 @@ const CATEGORIAS_CARRUSEL = [
   {
     titulo: 'Agitadores Industriales',
     aleacion: 'AISI 316',
-    equipo_chatbot: 'Tanque enchaquetado con agitación',
+    equipo_chatbot: 'Agitadores Industriales',
     descripcion:
       'Impulsores tipo turbina, áncora o hélice marina, calibrados según la viscosidad y reología de tu formulación.',
     imagenes: [
@@ -123,7 +123,7 @@ const EQUIPOS_PRINCIPALES = [
     numero: '04',
     nombre: 'Agitadores industriales',
     detalle: 'Impulsores tipo turbina, áncora y hélice calibrados según viscosidad de proceso',
-    equipo_chatbot: 'Tanque enchaquetado con agitación',
+    equipo_chatbot: 'Agitadores Industriales',
   },
   {
     numero: '05',
@@ -216,6 +216,7 @@ const OPCIONES_EQUIPO_CHAT = [
   'Reactor/Biorreactor',
   'Marmita',
   'Mezcladora de Doble Listón',
+  'Agitadores Industriales',
   'Otro',
 ];
 
@@ -357,12 +358,56 @@ function obtenerSugerenciasTermicas(sector, tipoEquipo) {
   return [...chaquetas, ...otrosTermicos, ...ambiente];
 }
 
-function obtenerFechaLocalIsoHoy() {
-  const ahora = new Date();
-  const anio = ahora.getFullYear();
-  const mes = String(ahora.getMonth() + 1).padStart(2, '0');
-  const dia = String(ahora.getDate()).padStart(2, '0');
-  return `${anio}-${mes}-${dia}`;
+function extraerLitrosNumericos(capacidadTexto) {
+  if (!capacidadTexto) return 0;
+  const digitos = String(capacidadTexto).replace(/\D/g, '');
+  return digitos ? Number(digitos) : 0;
+}
+
+// Lead time dinámico según tipo de equipo y volumen seleccionado (> 5,000 L)
+function calcularTiempoMinimoFabricacion(tipoEquipo, capacidadTexto) {
+  const textoEquipo = (tipoEquipo || '').toLowerCase();
+  const esAgitador = textoEquipo.includes('agitador');
+
+  let diasBase = 30;
+  let semanasBase = 4;
+
+  if (esAgitador) {
+    diasBase = 15;
+    semanasBase = 2;
+  } else if (textoEquipo.includes('reactor')) {
+    diasBase = 45;
+    semanasBase = 7;
+  } else if (
+    textoEquipo.includes('enchaquetado') ||
+    textoEquipo.includes('mezcladora') ||
+    textoEquipo.includes('listón') ||
+    textoEquipo.includes('liston')
+  ) {
+    diasBase = 40;
+    semanasBase = 6;
+  } else if (textoEquipo.includes('tanque') || textoEquipo.includes('marmita')) {
+    diasBase = 30;
+    semanasBase = 4;
+  }
+
+  const litros = extraerLitrosNumericos(capacidadTexto);
+  const aplicaExtraCapacidad = !esAgitador && litros > 5000;
+  const diasTotales = diasBase + (aplicaExtraCapacidad ? 15 : 0);
+  const semanasAprox = semanasBase + (aplicaExtraCapacidad ? 2 : 0);
+
+  const fechaMin = new Date();
+  fechaMin.setHours(0, 0, 0, 0);
+  fechaMin.setDate(fechaMin.getDate() + diasTotales);
+  const anio = fechaMin.getFullYear();
+  const mes = String(fechaMin.getMonth() + 1).padStart(2, '0');
+  const dia = String(fechaMin.getDate()).padStart(2, '0');
+
+  return {
+    diasTotales,
+    semanasAprox,
+    fechaMinIso: `${anio}-${mes}-${dia}`,
+  };
 }
 
 function construirResumenGuiadoPaso3(datos) {
@@ -373,7 +418,9 @@ function construirResumenGuiadoPaso3(datos) {
   if (datos.condiciones_termicas && datos.condiciones_termicas.trim()) {
     partes.push(`Condiciones térmicas: ${datos.condiciones_termicas.trim()}`);
   }
-  if (datos.fecha_deseada_entrega) {
+  if (datos.fecha_por_definir) {
+    partes.push('Fecha deseada: A definir con ingeniería');
+  } else if (datos.fecha_deseada_entrega) {
     partes.push(`Fecha deseada: ${formatearFechaLargaMx(datos.fecha_deseada_entrega)}`);
   }
   return partes.join(' | ');
@@ -432,8 +479,12 @@ function VentanaAsistenteBlanca({
 }) {
   const [avisoPaso3, setAvisoPaso3] = useState('');
   const inputPersonalizadoRef = useRef(null);
+  const idCheckboxFechaFlex = compacto ? 'lx-fecha-flex-compact' : 'lx-fecha-flex-main';
 
-  const hoy = obtenerFechaLocalIsoHoy();
+  const leadTime = calcularTiempoMinimoFabricacion(
+    datosChat.tipo_equipo,
+    datosChat.capacidad_litros
+  );
   const sugerenciasProducto = obtenerSugerenciasProductos(
     datosChat.sector,
     datosChat.tipo_equipo
@@ -496,8 +547,14 @@ function VentanaAsistenteBlanca({
       }
       return;
     }
-    if (datosChat.fecha_deseada_entrega && datosChat.fecha_deseada_entrega < hoy) {
-      setAvisoPaso3('La fecha deseada de entrega no puede ser anterior a hoy.');
+    if (
+      !datosChat.fecha_por_definir &&
+      datosChat.fecha_deseada_entrega &&
+      datosChat.fecha_deseada_entrega < leadTime.fechaMinIso
+    ) {
+      setAvisoPaso3(
+        `La fecha deseada respeta un mínimo estimado de ${leadTime.semanasAprox} semanas de fabricación.`
+      );
       return;
     }
     setAvisoPaso3('');
@@ -517,7 +574,9 @@ function VentanaAsistenteBlanca({
   if (datosChat.condiciones_termicas.trim()) {
     lineasWhatsapp.push(`- Condiciones térmicas: ${datosChat.condiciones_termicas.trim()}`);
   }
-  if (datosChat.fecha_deseada_entrega) {
+  if (datosChat.fecha_por_definir) {
+    lineasWhatsapp.push('- Fecha deseada: A definir con ingeniería');
+  } else if (datosChat.fecha_deseada_entrega) {
     lineasWhatsapp.push(
       `- Fecha deseada: ${formatearFechaLargaMx(datosChat.fecha_deseada_entrega)}`
     );
@@ -600,7 +659,7 @@ function VentanaAsistenteBlanca({
               <div>
                 <span>Datos de respuesta</span>
                 <strong>
-                  {datosChat.telefono} · {datosChat.correo}
+                  +52 {datosChat.telefono} · {datosChat.correo}
                 </strong>
               </div>
             </div>
@@ -830,12 +889,39 @@ function VentanaAsistenteBlanca({
                   />
                 </div>
 
-                {/* 3. Fecha deseada de entrega bloqueando fechas anteriores a hoy */}
+                {/* 3. Fecha deseada de entrega con lead time dinámico y opción flexible */}
                 <div className="lx-guided-field mb-3">
-                  <label className="lx-field-label">Fecha deseada de entrega</label>
+                  <div className="lx-date-header-row">
+                    <label className="lx-field-label mb-0">Fecha deseada de entrega</label>
+                    <div className="form-check lx-date-flex-check mb-0">
+                      <input
+                        id={idCheckboxFechaFlex}
+                        type="checkbox"
+                        className="form-check-input lx-date-flex-input"
+                        checked={Boolean(datosChat.fecha_por_definir)}
+                        onChange={(e) => {
+                          const marcado = e.target.checked;
+                          setAvisoPaso3('');
+                          setDatosChat((prev) => ({
+                            ...prev,
+                            fecha_por_definir: marcado,
+                            fecha_deseada_entrega: marcado ? '' : prev.fecha_deseada_entrega,
+                          }));
+                        }}
+                      />
+                      <label
+                        htmlFor={idCheckboxFechaFlex}
+                        className="form-check-label lx-date-flex-label"
+                      >
+                        A definir con ingeniería / Solo presupuesto
+                      </label>
+                    </div>
+                  </div>
+
                   <input
                     type="date"
-                    min={hoy}
+                    min={leadTime.fechaMinIso}
+                    disabled={Boolean(datosChat.fecha_por_definir)}
                     className="form-control lx-field-input lx-date-input"
                     value={datosChat.fecha_deseada_entrega}
                     onChange={(e) => {
@@ -846,6 +932,10 @@ function VentanaAsistenteBlanca({
                       }));
                     }}
                   />
+
+                  <div className="lx-leadtime-note">
+                    Tiempo mínimo estimado de fabricación: <strong>{leadTime.semanasAprox} semanas</strong> (fecha definitiva sujeta a aprobación y anticipo).
+                  </div>
                 </div>
 
                 {avisoPaso3 && (
@@ -905,18 +995,24 @@ function VentanaAsistenteBlanca({
                   </div>
                   <div className="col-sm-6">
                     <label className="lx-field-label">Teléfono *</label>
-                    <input
-                      type="tel"
-                      required
-                      minLength={8}
-                      maxLength={30}
-                      placeholder="10 dígitos"
-                      className="form-control lx-field-input"
-                      value={datosChat.telefono}
-                      onChange={(e) =>
-                        setDatosChat((prev) => ({ ...prev, telefono: e.target.value }))
-                      }
-                    />
+                    <div className="input-group lx-phone-group">
+                      <span className="input-group-text lx-phone-prefix">🇲🇽 +52</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]{10}"
+                        required
+                        minLength={10}
+                        maxLength={10}
+                        placeholder="55 1234 5678"
+                        className="form-control lx-field-input"
+                        value={datosChat.telefono}
+                        onChange={(e) => {
+                          const soloNumeros = e.target.value.replace(/\D/g, '').slice(0, 10);
+                          setDatosChat((prev) => ({ ...prev, telefono: soloNumeros }));
+                        }}
+                      />
+                    </div>
                   </div>
                   <div className="col-sm-6">
                     <label className="lx-field-label">Correo electrónico *</label>
@@ -999,11 +1095,27 @@ function LandingPage() {
     producto_procesar: '',
     condiciones_termicas: '',
     fecha_deseada_entrega: '',
+    fecha_por_definir: false,
     nombre: '',
     empresa: '',
     telefono: '',
     correo: '',
   });
+
+  // Limpia automáticamente la fecha deseada si al cambiar equipo o capacidad queda por debajo del nuevo mínimo
+  useEffect(() => {
+    if (!datosChat.fecha_deseada_entrega) return;
+    const { fechaMinIso } = calcularTiempoMinimoFabricacion(
+      datosChat.tipo_equipo,
+      datosChat.capacidad_litros
+    );
+    if (datosChat.fecha_deseada_entrega < fechaMinIso) {
+      setDatosChat((prev) => ({
+        ...prev,
+        fecha_deseada_entrega: '',
+      }));
+    }
+  }, [datosChat.tipo_equipo, datosChat.capacidad_litros, datosChat.fecha_deseada_entrega]);
   const [estadoEnvioChat, setEstadoEnvioChat] = useState('inicial');
   const [errorEnvioChat, setErrorEnvioChat] = useState('');
   const [idSolicitudCreada, setIdSolicitudCreada] = useState(null);
@@ -1123,6 +1235,7 @@ function LandingPage() {
       producto_procesar: '',
       condiciones_termicas: '',
       fecha_deseada_entrega: '',
+      fecha_por_definir: false,
       nombre: '',
       empresa: '',
       telefono: '',
@@ -1132,6 +1245,12 @@ function LandingPage() {
 
   const enviarSolicitudChatbot = async (evento) => {
     evento.preventDefault();
+    const digitosTelefono = datosChat.telefono.replace(/\D/g, '');
+    if (digitosTelefono.length !== 10) {
+      setErrorEnvioChat('Ingresa los 10 dígitos de tu número telefónico.');
+      return;
+    }
+
     setEstadoEnvioChat('enviando');
     setErrorEnvioChat('');
 
@@ -1152,7 +1271,9 @@ function LandingPage() {
     if (datosChat.condiciones_termicas.trim()) {
       lineasMensaje.push(`Condiciones térmicas: ${datosChat.condiciones_termicas.trim()}`);
     }
-    if (datosChat.fecha_deseada_entrega) {
+    if (datosChat.fecha_por_definir) {
+      lineasMensaje.push('Fecha deseada: A definir con ingeniería');
+    } else if (datosChat.fecha_deseada_entrega) {
       lineasMensaje.push(
         `Fecha deseada de entrega: ${formatearFechaLargaMx(datosChat.fecha_deseada_entrega)} (${datosChat.fecha_deseada_entrega})`
       );
@@ -1162,7 +1283,7 @@ function LandingPage() {
       nombre: datosChat.nombre.trim(),
       empresa: datosChat.empresa.trim() || null,
       correo: datosChat.correo.trim(),
-      telefono: datosChat.telefono.trim(),
+      telefono: `+52 ${digitosTelefono}`,
       sector: datosChat.sector || 'Otro',
       tipo_equipo: resumenEquipo,
       capacidad_litros: datosChat.capacidad_litros.trim(),
@@ -1562,6 +1683,16 @@ function LandingPage() {
                   <span className="lx-about-location-address">
                     Av. Guadiana 203, Valle de Aragón 3ra Sección, Ecatepec, Estado de México
                   </span>
+                  <a
+                    href="#ubicacion"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      desplazarASeccion('ubicacion');
+                    }}
+                    className="lx-about-map-link"
+                  >
+                    Ver ubicación en el mapa ↓
+                  </a>
                 </div>
               </div>
             </div>
