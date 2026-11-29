@@ -3,27 +3,39 @@ import LandingPage from './components/LandingPage';
 import ChatMemebretes from './components/ChatMemebretes';
 import AccesoAdmin from './components/AccesoAdmin';
 import PanelRaul from './components/PanelRaul';
+import AccesoSistemaAdmin from './components/AccesoSistemaAdmin';
+import PanelSistemaAdmin from './components/PanelSistemaAdmin';
 import {
   URL_BASE,
   obtenerTokenAdmin,
   tieneSesionDirectivoActiva,
   borrarTokenAdmin,
+  obtenerTokenSistemaAdmin,
+  tieneSesionSistemaAdminActiva,
+  borrarTokenSistemaAdmin,
 } from './api';
 
 function detectarRutaActual() {
-  const ruta = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
-  if (ruta.toLowerCase() === '/directivo') return 'directivo';
+  const ruta = ((window.location.pathname || '/').replace(/\/+$/, '') || '/').toLowerCase();
+  if (ruta === '/admin') return 'admin';
+  if (ruta === '/directivo') return 'directivo';
   if (window.location.hash === '#/memebretes') return 'memebretes';
   return 'inicio';
 }
 
 function App() {
   const [rutaActual, setRutaActual] = useState(detectarRutaActual);
-  const [adminAutenticado, setAdminAutenticado] = useState(() => tieneSesionDirectivoActiva());
+  const [directivoAutenticado, setDirectivoAutenticado] = useState(() =>
+    tieneSesionDirectivoActiva()
+  );
+  const [sistemaAdminAutenticado, setSistemaAdminAutenticado] = useState(() =>
+    tieneSesionSistemaAdminActiva()
+  );
 
   const sincronizarRutaYSesion = useCallback(() => {
     setRutaActual(detectarRutaActual());
-    setAdminAutenticado(tieneSesionDirectivoActiva());
+    setDirectivoAutenticado(tieneSesionDirectivoActiva());
+    setSistemaAdminAutenticado(tieneSesionSistemaAdminActiva());
   }, []);
 
   useEffect(() => {
@@ -42,44 +54,75 @@ function App() {
     setRutaActual(detectarRutaActual());
   };
 
-  // Se ejecuta cuando AccesoAdmin valida el PIN correcto en /directivo
-  const manejarAccesoCorrecto = () => {
-    setAdminAutenticado(true);
+  // ---------- FLUJO /directivo (Ing. Raúl Romero — PIN en PostgreSQL) ----------
+  const manejarAccesoDirectivoCorrecto = () => {
+    setDirectivoAutenticado(true);
     if (detectarRutaActual() !== 'directivo') {
       irARuta('/directivo');
     }
   };
 
-  // Solo se limpia la sesión al presionar Cerrar sesión (o expiración explícita en servidor)
-  const manejarCerrarSesion = () => {
+  const manejarCerrarSesionDirectivo = () => {
     const tokenActual = obtenerTokenAdmin();
     if (tokenActual) {
-      fetch(`${URL_BASE}/api/admin/logout`, {
+      fetch(`${URL_BASE}/api/directivo/logout`, {
         method: 'POST',
         headers: { 'X-Admin-Token': tokenActual },
       }).catch(() => {});
     }
     borrarTokenAdmin();
-    setAdminAutenticado(false);
+    setDirectivoAutenticado(false);
+  };
+
+  // ---------- FLUJO /admin (Equipo Linuxeros — ADMIN_PASSWORD) ----------
+  const manejarAccesoSistemaAdminCorrecto = () => {
+    setSistemaAdminAutenticado(true);
+    if (detectarRutaActual() !== 'admin') {
+      irARuta('/admin');
+    }
+  };
+
+  const manejarCerrarSesionSistemaAdmin = () => {
+    const tokenAdmin = obtenerTokenSistemaAdmin();
+    if (tokenAdmin) {
+      fetch(`${URL_BASE}/api/admin/logout`, {
+        method: 'POST',
+        headers: { 'X-Admin-Token': tokenAdmin },
+      }).catch(() => {});
+    }
+    borrarTokenSistemaAdmin();
+    setSistemaAdminAutenticado(false);
   };
 
   if (rutaActual === 'memebretes') {
     return <ChatMemebretes />;
   }
 
-  if (rutaActual === 'directivo') {
-    if (adminAutenticado) {
-      return <PanelRaul alCerrarSesion={manejarCerrarSesion} />;
+  if (rutaActual === 'admin') {
+    if (sistemaAdminAutenticado) {
+      return <PanelSistemaAdmin alCerrarSesion={manejarCerrarSesionSistemaAdmin} />;
     }
     return (
-      <AccesoAdmin
-        alAccesoCorrecto={manejarAccesoCorrecto}
+      <AccesoSistemaAdmin
+        alAccesoCorrecto={manejarAccesoSistemaAdminCorrecto}
         alVolver={() => irARuta('/')}
       />
     );
   }
 
-  // Ruta pública (/) sin ningún enlace al panel directivo
+  if (rutaActual === 'directivo') {
+    if (directivoAutenticado) {
+      return <PanelRaul alCerrarSesion={manejarCerrarSesionDirectivo} />;
+    }
+    return (
+      <AccesoAdmin
+        alAccesoCorrecto={manejarAccesoDirectivoCorrecto}
+        alVolver={() => irARuta('/')}
+      />
+    );
+  }
+
+  // Ruta pública (/) sin ningún enlace a /directivo ni a /admin
   return <LandingPage />;
 }
 

@@ -239,3 +239,44 @@ INSERT INTO actas_entrega (
     (14, 33, 'Ing. Mauricio Téllez', 'Gerente de Planta', 'Tanque enchaquetado pasteurizador entregado con pruebas de presión en chaqueta aprobadas.', '', '2026-08-21 13:30:00', FALSE),
     (15, 34, 'Ing. Gabriela Morales', 'Jefa de Validación Sanitaria', 'Reactor sanitario AISI 316L entregado con dossier de pulido sanitario y certificados de colada.', '', '2026-10-02 13:30:00', FALSE),
     (16, 35, 'Ing. Arturo Peñaloza', 'Superintendente de Ingeniería', 'Reactor de resinas 316L entregado en planta y recibido de entera conformidad.', '', '2026-11-13 13:30:00', FALSE);
+
+-- =====================================================================
+-- 7. TABLAS ADMINISTRATIVAS (/admin — EQUIPO LINUXEROS)
+-- =====================================================================
+
+-- Configuracion persistente del sistema (PIN de 5 digitos del Director y banderas internas)
+CREATE TABLE IF NOT EXISTS configuracion_sistema (
+    clave               VARCHAR(80) PRIMARY KEY,
+    valor               TEXT NOT NULL,
+    fecha_actualizacion TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO configuracion_sistema (clave, valor)
+VALUES ('pin_director', '12345')
+ON CONFLICT (clave) DO NOTHING;
+
+-- Bitacora de auditoria de eventos criticos (solo lectura en /admin)
+CREATE TABLE IF NOT EXISTS bitacora_auditoria (
+    id         SERIAL PRIMARY KEY,
+    fecha_hora TIMESTAMP NOT NULL DEFAULT NOW(),
+    rol        VARCHAR(40) NOT NULL,
+    accion     VARCHAR(60) NOT NULL,
+    detalle    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_bitacora_auditoria_fecha ON bitacora_auditoria(fecha_hora DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_bitacora_auditoria_accion ON bitacora_auditoria(accion);
+
+-- Catalogo visual de imagenes de equipos agrupadas por los 4 sectores oficiales
+CREATE TABLE IF NOT EXISTS catalogo_imagenes (
+    id_imagen           SERIAL PRIMARY KEY,
+    sector              VARCHAR(60) NOT NULL CHECK (sector IN ('Agroalimentaria', 'Farmacéutica', 'Cosmética', 'Química')),
+    categoria_equipo    VARCHAR(100) NOT NULL,
+    archivo_fisico      VARCHAR(200) NOT NULL,
+    mime_type           VARCHAR(60) NOT NULL DEFAULT 'image/jpeg',
+    orden               INTEGER NOT NULL DEFAULT 1,
+    fecha_creacion      TIMESTAMP NOT NULL DEFAULT NOW(),
+    fecha_actualizacion TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_catalogo_imagenes_sector ON catalogo_imagenes(sector, orden, id_imagen);

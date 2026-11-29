@@ -9,7 +9,7 @@ var constructor = WebApplication.CreateBuilder(args);
 
 constructor.Services.AddControllers();
 
-// registramos los servicios de postgres, clientes, calculos, ventas, dashboard, actas, seeder y mongo
+// registramos los servicios de postgres, clientes, calculos, ventas, dashboard, actas, seeder, administracion y mongo
 constructor.Services.AddScoped<ClienteService>();
 constructor.Services.AddScoped<CotizacionService>();
 constructor.Services.AddScoped<PdfService>();
@@ -22,6 +22,10 @@ constructor.Services.AddScoped<ActaEntregaService>();
 constructor.Services.AddScoped<ActaEntregaPdfService>();
 constructor.Services.AddScoped<HistoricoComercialSeeder>();
 constructor.Services.AddScoped<SolicitudContactoService>();
+constructor.Services.AddScoped<SaludRespaldoService>();
+constructor.Services.AddSingleton<ConfiguracionSistemaService>();
+constructor.Services.AddSingleton<BitacoraAuditoriaService>();
+constructor.Services.AddSingleton<CatalogoImagenService>();
 constructor.Services.AddSingleton<NotificacionCorreoService>();
 constructor.Services.AddSingleton<AdminAuthService>();
 constructor.Services.AddSingleton<MemebreteRepository>();
@@ -41,7 +45,7 @@ constructor.Services.AddCors(opciones =>
 
 var aplicacion = constructor.Build();
 
-// migracion automatica segura y carga idempotente del historico 2024-2026 al arrancar el backend
+// migracion automatica segura y carga idempotente del historico 2025-2026 y catalogo persistente al arrancar el backend
 using (var alcance = aplicacion.Services.CreateScope())
 {
     try
@@ -51,6 +55,15 @@ using (var alcance = aplicacion.Services.CreateScope())
 
         var seeder = alcance.ServiceProvider.GetRequiredService<HistoricoComercialSeeder>();
         seeder.SembrarSiVacio();
+
+        var configSistema = alcance.ServiceProvider.GetRequiredService<ConfiguracionSistemaService>();
+        configSistema.AsegurarInicializacion();
+
+        var bitacora = alcance.ServiceProvider.GetRequiredService<BitacoraAuditoriaService>();
+        bitacora.AsegurarInicializacion();
+
+        var catalogo = alcance.ServiceProvider.GetRequiredService<CatalogoImagenService>();
+        catalogo.AsegurarInicializacion();
     }
     catch (Exception errorMigracion)
     {

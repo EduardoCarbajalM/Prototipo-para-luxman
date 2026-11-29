@@ -21,7 +21,7 @@ function AccesoAdmin({ alAccesoCorrecto, alVolver }) {
     setValidando(true);
 
     try {
-      const respuesta = await fetch(`${URL_BASE}/api/admin/login`, {
+      const respuesta = await fetch(`${URL_BASE}/api/directivo/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin }),

@@ -1003,9 +1003,43 @@ function VentanaAsistenteBlanca({
 function LandingPage() {
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
 
-  // Estado del Showcase Multi-Tarjeta y Lightbox del Catálogo
+  // Estado del Showcase Multi-Tarjeta y Lightbox del Catálogo (sincronizado dinámicamente desde el backend)
+  const [categoriasCatalogo, setCategoriasCatalogo] = useState(CATEGORIAS_CARRUSEL);
   const [indiceCategoriaActiva, setIndiceCategoriaActiva] = useState(0);
   const [indiceLightbox, setIndiceLightbox] = useState(null);
+
+  useEffect(() => {
+    let cancelado = false;
+    const cargarCatalogoDinamico = async () => {
+      try {
+        const respuesta = await fetch(`${URL_BASE}/api/catalogo`, { cache: 'no-store' });
+        if (!respuesta.ok) return;
+        const datos = await respuesta.json();
+        if (cancelado || !Array.isArray(datos)) return;
+
+        const actualizadas = CATEGORIAS_CARRUSEL.map((catBase) => {
+          const rutasDinamicas = datos
+            .filter((item) => item.categoria_equipo === catBase.titulo && item.url_imagen)
+            .map((item) => `${URL_BASE}${item.url_imagen}`);
+          return {
+            ...catBase,
+            imagenes: rutasDinamicas,
+          };
+        }).filter((cat) => cat.imagenes.length > 0);
+
+        if (actualizadas.length > 0) {
+          setCategoriasCatalogo(actualizadas);
+        }
+      } catch {
+        // Conserva el catálogo base local si el servidor aún no está disponible
+      }
+    };
+
+    cargarCatalogoDinamico();
+    return () => {
+      cancelado = true;
+    };
+  }, []);
 
   // Estado de Especialización Sectorial
   const [indiceSectorActivo, setIndiceSectorActivo] = useState(0);
@@ -1041,8 +1075,10 @@ function LandingPage() {
   const seccionCotizarRef = useRef(null);
   const inputFolioRef = useRef(null);
 
+  const indiceCategoriaSegura =
+    indiceCategoriaActiva < categoriasCatalogo.length ? indiceCategoriaActiva : 0;
   const categoriaActiva =
-    CATEGORIAS_CARRUSEL[indiceCategoriaActiva] || CATEGORIAS_CARRUSEL[0];
+    categoriasCatalogo[indiceCategoriaSegura] || categoriasCatalogo[0];
   const imagenesCategoria = categoriaActiva.imagenes;
 
   const sectorActualObj = SECTORES_INDUSTRIALES[indiceSectorActivo] || SECTORES_INDUSTRIALES[0];
@@ -1470,8 +1506,8 @@ function LandingPage() {
                 role="tablist"
                 aria-label="Categorías de equipos fabricados"
               >
-                {CATEGORIAS_CARRUSEL.map((cat, idx) => {
-                  const activa = idx === indiceCategoriaActiva;
+                {categoriasCatalogo.map((cat, idx) => {
+                  const activa = idx === indiceCategoriaSegura;
                   return (
                     <button
                       key={cat.titulo}

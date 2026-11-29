@@ -32,19 +32,22 @@ namespace LuxmanErp.Controllers
         private readonly ProyectoVentaService proyectoService;
         private readonly AdminAuthService auth;
         private readonly NotificacionCorreoService notificadorCorreo;
+        private readonly BitacoraAuditoriaService bitacora;
 
         public SolicitudContactoController(
             SolicitudContactoService servicio,
             ClienteService clienteService,
             ProyectoVentaService proyectoService,
             AdminAuthService auth,
-            NotificacionCorreoService notificadorCorreo)
+            NotificacionCorreoService notificadorCorreo,
+            BitacoraAuditoriaService bitacora)
         {
             this.servicio = servicio;
             this.clienteService = clienteService;
             this.proyectoService = proyectoService;
             this.auth = auth;
             this.notificadorCorreo = notificadorCorreo;
+            this.bitacora = bitacora;
         }
 
         // solo el panel del ingeniero (con token de sesion) puede ver los datos de los interesados
@@ -102,6 +105,22 @@ namespace LuxmanErp.Controllers
                 if (actualizada == null)
                     return NotFound("No se encontró la solicitud indicada.");
 
+                string rolActor = auth.ObtenerRolToken(token) ?? AdminAuthService.RolDirector;
+                if (string.Equals(actualizada.EstadoSolicitud, "APROBADA", StringComparison.OrdinalIgnoreCase))
+                {
+                    bitacora.Registrar(
+                        rolActor,
+                        "APROBACION_SOLICITUD",
+                        $"Solicitud #{id_solicitud} ({actualizada.Empresa ?? actualizada.Nombre}) marcada como APROBADA.");
+                }
+                else if (string.Equals(actualizada.EstadoSolicitud, "RECHAZADA", StringComparison.OrdinalIgnoreCase))
+                {
+                    bitacora.Registrar(
+                        rolActor,
+                        "RECHAZO_SOLICITUD",
+                        $"Solicitud #{id_solicitud} ({actualizada.Empresa ?? actualizada.Nombre}) marcada como RECHAZADA.");
+                }
+
                 return Ok(actualizada);
             }
             catch (ArgumentException errorVal)
@@ -128,6 +147,12 @@ namespace LuxmanErp.Controllers
                 var rechazada = servicio.ActualizarEstado(id_solicitud, "RECHAZADA");
                 if (rechazada == null)
                     return NotFound("No se encontró la solicitud indicada.");
+
+                string rolActor = auth.ObtenerRolToken(token) ?? AdminAuthService.RolDirector;
+                bitacora.Registrar(
+                    rolActor,
+                    "RECHAZO_SOLICITUD",
+                    $"Solicitud #{id_solicitud} ({rechazada.Empresa ?? rechazada.Nombre}) marcada como RECHAZADA.");
 
                 return Ok(rechazada);
             }
@@ -157,6 +182,16 @@ namespace LuxmanErp.Controllers
 
                 if (resultado == null)
                     return NotFound("No se encontró la solicitud indicada.");
+
+                string rolActor = auth.ObtenerRolToken(token) ?? AdminAuthService.RolDirector;
+                string folioTexto = !string.IsNullOrWhiteSpace(resultado.Solicitud.FolioProyecto)
+                    ? $" con folio {resultado.Solicitud.FolioProyecto}"
+                    : "";
+
+                bitacora.Registrar(
+                    rolActor,
+                    "APROBACION_SOLICITUD",
+                    $"Solicitud #{id_solicitud} ({resultado.Solicitud.Empresa ?? resultado.Solicitud.Nombre}) aprobada{folioTexto}.");
 
                 return Ok(resultado);
             }
