@@ -14,7 +14,6 @@ import {
   Database,
   Mail,
   Lock,
-  Info,
 } from 'lucide-react';
 import { URL_BASE, obtenerTokenSistemaAdmin } from '../api';
 import './PanelSistemaAdmin.css';
@@ -746,17 +745,6 @@ function ModuloSeguridadAccesos({ alSesionExpirada }) {
                   </button>
                 </div>
               </form>
-
-              <div className="lx-admin-security-note mt-4 d-flex align-items-start gap-2">
-                <Info size={18} className="text-secondary flex-shrink-0 mt-1" />
-                <div>
-                  <strong>Política de contraseña de Administrador:</strong> Por seguridad, la
-                  contraseña de acceso a este panel (<code>/admin</code>) no cuenta con ningún
-                  formulario ni endpoint web de modificación; únicamente se gestiona mediante la
-                  variable de entorno <code>ADMIN_PASSWORD</code> directamente en el servidor de
-                  Hostinger.
-                </div>
-              </div>
             </div>
           </div>
         </div>

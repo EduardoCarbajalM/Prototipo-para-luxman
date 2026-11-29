@@ -103,18 +103,6 @@
   box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.18);
 }
 
-/* Nota discreta de seguridad en módulo PIN */
-.lx-admin-security-note {
-  background-color: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-left: 3px solid #64748b;
-  border-radius: 8px;
-  padding: 0.85rem 1rem;
-  color: #475569;
-  font-size: 0.85rem;
-  line-height: 1.5;
-}
-
 /* Modal limpio de confirmación o vista ampliada */
 .lx-admin-modal-backdrop {
   position: fixed;
