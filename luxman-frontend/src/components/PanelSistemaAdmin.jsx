@@ -1097,28 +1097,17 @@ function ModuloEstadoYRespaldo({ alSesionExpirada }) {
         </div>
       )}
 
-      {/* Tarjeta de respaldo JSON */}
-      <div className="card border-0 shadow-sm">
-        <div className="card-body p-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
-          <div style={{ maxWidth: '640px' }}>
-            <h5 className="fw-bold mb-1 text-dark">Respaldo Integral de Datos Comerciales</h5>
-            <p className="text-secondary small mb-0">
-              Genera al instante un archivo estructurado <code>.json</code> con el estado actual de
-              las tablas <code>clientes</code>, <code>proyectos_venta</code> y{' '}
-              <code>solicitudes_contacto</code> directamente desde PostgreSQL.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            disabled={descargando}
-            onClick={descargarRespaldoJson}
-            className="btn btn-primary fw-semibold px-4 py-2 d-inline-flex align-items-center gap-2"
-          >
-            <Download size={18} />
-            <span>{descargando ? 'Generando archivo...' : 'Descargar Respaldo (JSON)'}</span>
-          </button>
-        </div>
+      {/*Acción directa de respaldo JSON*/}
+      <div className="d-flex justify-content-end">
+        <button
+          type="button"
+          disabled={descargando}
+          onClick={descargarRespaldoJson}
+          className="btn btn-primary fw-semibold px-4 py-2 d-inline-flex align-items-center justify-content-center gap-2"
+        >
+          <Download size={18} />
+          <span>{descargando ? 'Generando archivo...' : 'Descargar Respaldo (JSON)'}</span>
+        </button>
       </div>
     </div>
   );
