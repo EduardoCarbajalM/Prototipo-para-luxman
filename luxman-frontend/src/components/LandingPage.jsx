@@ -478,11 +478,20 @@ function VentanaAsistenteBlanca({
   lineasWhatsapp.push(`- Empresa: ${datosChat.empresa || datosChat.nombre}`);
   const textoWhatsapp = encodeURIComponent(lineasWhatsapp.join('\n'));
 
-  // Estados de las 3 pestañas secuenciales superiores (1. Sector, 2. Equipo, 3. Especificaciones)
+  // Estados de las 4 pestañas secuenciales superiores (1. Sector, 2. Equipo, 3. Especificaciones, 4. Contacto)
   const paso1Completado = Boolean(datosChat.sector);
   const paso2Completado = paso1Completado && Boolean(datosChat.tipo_equipo);
   const paso3Completado =
     paso2Completado && Boolean(datosChat.capacidad_litros && datosChat.capacidad_litros.trim());
+  const datosContactoValidos = Boolean(
+    datosChat.nombre.trim() &&
+      datosChat.telefono.replace(/\D/g, '').length === 10 &&
+      /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(datosChat.correo.trim())
+  );
+  const paso4Completado =
+    paso3Completado && (estadoEnvio === 'exito' || datosContactoValidos);
+
+  const resumenContacto = (datosChat.empresa || '').trim() || datosChat.nombre.trim();
 
   const pestanasProgreso = [
     {
@@ -490,7 +499,8 @@ function VentanaAsistenteBlanca({
       etiquetaBase: '1. Sector',
       completada: paso1Completado && (paso !== 1 || estadoEnvio === 'exito'),
       activa: estadoEnvio !== 'exito' && paso === 1,
-      bloqueada: estadoEnvio === 'exito',
+      desbloqueada: paso1Completado,
+      mostrarPalomitaActiva: false,
       valorResumen: datosChat.sector,
     },
     {
@@ -498,7 +508,8 @@ function VentanaAsistenteBlanca({
       etiquetaBase: '2. Equipo',
       completada: paso2Completado && (paso !== 2 || estadoEnvio === 'exito'),
       activa: estadoEnvio !== 'exito' && paso === 2,
-      bloqueada: estadoEnvio === 'exito' || (!paso2Completado && paso < 2),
+      desbloqueada: paso1Completado,
+      mostrarPalomitaActiva: false,
       valorResumen: datosChat.tipo_equipo,
     },
     {
@@ -506,10 +517,20 @@ function VentanaAsistenteBlanca({
       etiquetaBase: '3. Especificaciones',
       completada: paso3Completado && (paso !== 3 || estadoEnvio === 'exito'),
       activa: estadoEnvio !== 'exito' && paso === 3,
-      bloqueada: estadoEnvio === 'exito' || (!paso3Completado && paso < 3),
+      desbloqueada: paso2Completado,
+      mostrarPalomitaActiva: false,
       valorResumen: datosChat.capacidad_litros
         ? `${datosChat.capacidad_litros} · ${datosChat.tipo_fondo}`
         : '',
+    },
+    {
+      numero: 4,
+      etiquetaBase: '4. Contacto',
+      completada: paso4Completado && (paso !== 4 || estadoEnvio === 'exito'),
+      activa: estadoEnvio !== 'exito' && paso === 4,
+      desbloqueada: paso3Completado,
+      mostrarPalomitaActiva: paso === 4 && datosContactoValidos,
+      valorResumen: resumenContacto || '4. Contacto',
     },
   ];
 
@@ -521,11 +542,14 @@ function VentanaAsistenteBlanca({
       <div className="lx-chat-tabs-bar" role="tablist" aria-label="Progreso de cotización">
         <div className="lx-chat-tabs-left">
           {pestanasProgreso.map((tab) => {
-            const puedeIrAPaso = tab.completada && estadoEnvio !== 'exito';
+            const puedeIrAPaso =
+              estadoEnvio !== 'exito' && !tab.activa && (tab.completada || tab.desbloqueada);
             const claseEstadoTab = tab.activa
               ? 'activa'
               : tab.completada
               ? 'completada'
+              : tab.desbloqueada
+              ? 'disponible'
               : 'bloqueada';
 
             return (
@@ -543,8 +567,8 @@ function VentanaAsistenteBlanca({
                 }}
                 className={`lx-browser-tab ${claseEstadoTab}`}
                 title={
-                  puedeIrAPaso
-                    ? `Modificar ${tab.etiquetaBase}: ${tab.valorResumen}`
+                  tab.completada
+                    ? `${tab.etiquetaBase}: ${tab.valorResumen} (clic para cambiar)`
                     : tab.etiquetaBase
                 }
               >
@@ -554,12 +578,20 @@ function VentanaAsistenteBlanca({
                       ✓
                     </span>
                     <span className="lx-tab-value">{tab.valorResumen}</span>
-                    {estadoEnvio !== 'exito' && (
-                      <span className="lx-tab-modify">Modificar</span>
-                    )}
                   </>
                 ) : (
-                  <span className="lx-tab-label">{tab.etiquetaBase}</span>
+                  <>
+                    {tab.mostrarPalomitaActiva && (
+                      <span className="lx-tab-check" aria-hidden="true">
+                        ✓
+                      </span>
+                    )}
+                    <span className="lx-tab-label">
+                      {tab.mostrarPalomitaActiva && resumenContacto
+                        ? resumenContacto
+                        : tab.etiquetaBase}
+                    </span>
+                  </>
                 )}
               </button>
             );
