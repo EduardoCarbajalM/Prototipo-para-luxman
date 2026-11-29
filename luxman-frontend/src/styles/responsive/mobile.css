@@ -274,6 +274,12 @@
   }
 
   /* Adaptación táctil de la Landing Page Editorial en Celular (<= 767px) */
+  .lx-landing .lx-navbar {
+    position: relative;
+    top: auto;
+    z-index: 1000;
+  }
+
   .lx-landing .lx-hero-navy {
     padding-top: 2.75rem;
   }
@@ -314,6 +320,13 @@
     gap: 1.5rem;
   }
 
+  .lx-landing .lx-about-divider {
+    width: 72px;
+    height: 3px;
+    background-color: #2563eb;
+    align-self: flex-start;
+  }
+
   .lx-landing .lx-chat-grid,
   .lx-landing .lx-sector-equip-ul {
     gap: 0.5rem;
@@ -321,11 +334,17 @@
 
   .lx-landing .lx-equipment-row {
     flex-wrap: wrap;
-    gap: 0.5rem 1rem;
+    gap: 0.5rem 0.85rem;
   }
 
   .lx-landing .lx-equipment-link {
-    margin-left: 2.6rem;
+    margin-left: 3.1rem;
+  }
+
+  .lx-landing .lx-custom-cap-row,
+  .lx-landing .lx-custom-cap-input {
+    max-width: 100%;
+    width: 100%;
   }
 
   .lx-landing .lx-sector-sheet,

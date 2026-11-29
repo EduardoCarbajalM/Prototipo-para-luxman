@@ -53,7 +53,7 @@ const CATEGORIAS_CARRUSEL = [
   {
     titulo: 'Mezcladoras de Doble Listón',
     aleacion: 'AISI 304',
-    equipo_chatbot: 'Otro',
+    equipo_chatbot: 'Mezcladora de Doble Listón',
     descripcion:
       'Homogeneización rápida y continua para mezclas sólidas y polvos secos, minimizando tiempos de producción.',
     imagenes: [
@@ -105,7 +105,7 @@ const EQUIPOS_PRINCIPALES = [
     numero: '01',
     nombre: 'Mezcladoras industriales',
     detalle: 'Incluyendo mezcladoras de doble listón para homogeneización de sólidos y polvos',
-    equipo_chatbot: 'Otro',
+    equipo_chatbot: 'Mezcladora de Doble Listón',
   },
   {
     numero: '02',
@@ -215,11 +215,169 @@ const OPCIONES_EQUIPO_CHAT = [
   'Tanque enchaquetado con agitación',
   'Reactor/Biorreactor',
   'Marmita',
+  'Mezcladora de Doble Listón',
   'Otro',
 ];
 
 const CAPACIDADES_RAPIDAS = ['500 L', '1,000 L', '2,000 L', '5,000 L', '10,000 L'];
 const FONDOS_SUGERIDOS = ['Plano', 'Cónico', 'Toriesférico', 'Por definir'];
+
+// Catálogo de sugerencias rápidas por sector para el Paso 3 del cotizador
+const SUGERENCIAS_PASO3_POR_SECTOR = {
+  Agroalimentaria: {
+    productos: [
+      'Lácteos, yogur y cremas',
+      'Salsas, aderezos y purés',
+      'Jarabes, mieles y bebidas',
+      'Polvos, harinas y especias',
+    ],
+    termicas: [
+      'Temperatura ambiente (15–25 °C)',
+      'Pasteurización / Cocción (65–95 °C)',
+      'Enfriamiento con agua helada / glicol (2–8 °C)',
+      'Chaqueta de vapor saturado',
+    ],
+  },
+  Farmacéutica: {
+    productos: [
+      'Agua purificada (PW / WFI)',
+      'Jarabes y suspensiones orales',
+      'Soluciones inyectables / estériles',
+      'Polvos y granulados farmacéuticos',
+    ],
+    termicas: [
+      'Temperatura ambiente controlada (20–25 °C)',
+      'Calentamiento controlado (40–80 °C)',
+      'Esterilización en sitio (SIP 121 °C)',
+      'Chaqueta de enfriamiento y calentamiento',
+    ],
+  },
+  Cosmética: {
+    productos: [
+      'Cremas, lociones y emulsiones',
+      'Shampoo, geles y jabones líquidos',
+      'Aceites esenciales y sueros',
+      'Ceras y bálsamos',
+    ],
+    termicas: [
+      'Temperatura ambiente (20–25 °C)',
+      'Fusión de ceras / fases oleosas (70–85 °C)',
+      'Calentamiento por agua caliente o aceite térmico',
+      'Enfriamiento rápido post-emulsión',
+    ],
+  },
+  Química: {
+    productos: [
+      'Solventes y resinas',
+      'Detergentes y limpiadores industriales',
+      'Ácidos, bases y aditivos',
+      'Pinturas, recubrimientos y polímeros',
+    ],
+    termicas: [
+      'Temperatura ambiente',
+      'Reacción exotérmica (requiere enfriamiento)',
+      'Calentamiento con aceite térmico (100–180 °C)',
+      'Operación con vacío o presión positiva',
+    ],
+  },
+  'Tratamiento de Aguas': {
+    productos: [
+      'Agua tratada / osmotizada',
+      'Agua de proceso industrial',
+      'Soluciones coagulantes / floculantes',
+      'Agua residual en neutralización',
+    ],
+    termicas: [
+      'Temperatura ambiente (sin chaqueta)',
+      'Aislamiento térmico ligero (intemperie)',
+    ],
+  },
+  Otro: {
+    productos: [
+      'Líquidos de proceso industrial',
+      'Emulsiones y mezclas viscosas',
+      'Soluciones y aditivos industriales',
+      'Polvos, granulados y sólidos secos',
+    ],
+    termicas: [
+      'Temperatura ambiente',
+      'Chaqueta de vapor o agua caliente',
+      'Enfriamiento con agua helada / glicol',
+      'Calentamiento con aceite térmico',
+    ],
+  },
+};
+
+function obtenerSugerenciasProductos(sector, tipoEquipo) {
+  const catalogo = SUGERENCIAS_PASO3_POR_SECTOR[sector] || SUGERENCIAS_PASO3_POR_SECTOR.Otro;
+  const lista = [...catalogo.productos];
+  const esMezcladoraPolvos = /mezcladora|list[oó]n/i.test(tipoEquipo || '');
+
+  if (!esMezcladoraPolvos) return lista;
+
+  const patronPolvos = /polvo|harina|especia|granulado|s[oó]lido|sal/i;
+  const prioritarios = lista.filter((item) => patronPolvos.test(item));
+  const restantes = lista.filter((item) => !patronPolvos.test(item));
+
+  if (prioritarios.length > 0) {
+    return [...prioritarios, ...restantes];
+  }
+
+  const extraSolidosPorSector = {
+    Cosmética: 'Polvos cosméticos, talcos y sales',
+    Química: 'Polvos químicos, pigmentos y sólidos secos',
+    'Tratamiento de Aguas': 'Sales y reactivos sólidos floculantes',
+  };
+  const sugerenciaSolidos =
+    extraSolidosPorSector[sector] || 'Polvos, granulados y sólidos secos';
+
+  return [sugerenciaSolidos, ...lista];
+}
+
+function obtenerSugerenciasTermicas(sector, tipoEquipo) {
+  const catalogo = SUGERENCIAS_PASO3_POR_SECTOR[sector] || SUGERENCIAS_PASO3_POR_SECTOR.Otro;
+  const lista = [...catalogo.termicas];
+  const priorizarChaqueta = /marmita|enchaquetado/i.test(tipoEquipo || '');
+
+  if (!priorizarChaqueta) return lista;
+
+  const patronChaqueta = /chaqueta|vapor|agua caliente|agua helada|aceite t[eé]rmico/i;
+  const patronAmbiente = /^temperatura ambiente/i;
+
+  const chaquetas = lista.filter((item) => patronChaqueta.test(item));
+  const otrosTermicos = lista.filter(
+    (item) => !patronChaqueta.test(item) && !patronAmbiente.test(item)
+  );
+  const ambiente = lista.filter((item) => patronAmbiente.test(item));
+
+  if (chaquetas.length === 0) {
+    return ['Chaqueta de vapor, agua o aceite térmico', ...otrosTermicos, ...ambiente];
+  }
+
+  return [...chaquetas, ...otrosTermicos, ...ambiente];
+}
+
+function obtenerFechaLocalIsoHoy() {
+  const ahora = new Date();
+  const anio = ahora.getFullYear();
+  const mes = String(ahora.getMonth() + 1).padStart(2, '0');
+  const dia = String(ahora.getDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
+}
+
+function construirResumenGuiadoPaso3(datos) {
+  const partes = [];
+  if (datos.producto_procesar && datos.producto_procesar.trim()) {
+    partes.push(`Producto: ${datos.producto_procesar.trim()}`);
+  }
+  if (datos.condiciones_termicas && datos.condiciones_termicas.trim()) {
+    partes.push(`Condiciones térmicas: ${datos.condiciones_termicas.trim()}`);
+  }
+  if (datos.fecha_deseada_entrega) {
+    partes.push(`Fecha deseada: ${formatearFechaLargaMx(datos.fecha_deseada_entrega)}`);
+  }
+  return partes.join(' | ');
+}
 
 const ETAPAS_RASTREO = [
   'Aprobado / Anticipo Recibido',
@@ -259,7 +417,7 @@ function construirDetalleEspecificaciones(tipoFondo, especificaciones) {
     : base;
 }
 
-// Ventana conversacional sobre fondo blanco limpio (intacta en funcionalidad)
+// Ventana conversacional sobre fondo blanco limpio
 function VentanaAsistenteBlanca({
   paso,
   setPaso,
@@ -272,20 +430,100 @@ function VentanaAsistenteBlanca({
   alReiniciar,
   compacto = false,
 }) {
+  const [avisoPaso3, setAvisoPaso3] = useState('');
+  const inputPersonalizadoRef = useRef(null);
+
+  const hoy = obtenerFechaLocalIsoHoy();
+  const sugerenciasProducto = obtenerSugerenciasProductos(
+    datosChat.sector,
+    datosChat.tipo_equipo
+  );
+  const sugerenciasTermicas = obtenerSugerenciasTermicas(
+    datosChat.sector,
+    datosChat.tipo_equipo
+  );
+  const resumenGuiadoPaso3 = construirResumenGuiadoPaso3(datosChat);
+
+  const seleccionarCapacidadRapida = (cap) => {
+    setAvisoPaso3('');
+    setDatosChat((prev) => ({
+      ...prev,
+      es_capacidad_personalizada: false,
+      litros_personalizados: '',
+      capacidad_litros: cap,
+    }));
+  };
+
+  const activarCapacidadPersonalizada = () => {
+    setAvisoPaso3('');
+    setDatosChat((prev) => {
+      const formateado = prev.litros_personalizados
+        ? `${prev.litros_personalizados.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} L`
+        : '';
+      return {
+        ...prev,
+        es_capacidad_personalizada: true,
+        capacidad_litros: formateado,
+      };
+    });
+    setTimeout(() => inputPersonalizadoRef.current?.focus(), 30);
+  };
+
+  const manejarCambioLitrosPersonalizados = (e) => {
+    const soloDigitos = e.target.value.replace(/\D/g, '').replace(/^0+/, '');
+    const formateado = soloDigitos
+      ? `${soloDigitos.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} L`
+      : '';
+    setAvisoPaso3('');
+    setDatosChat((prev) => ({
+      ...prev,
+      es_capacidad_personalizada: true,
+      litros_personalizados: soloDigitos,
+      capacidad_litros: formateado,
+    }));
+  };
+
   const avanzarPaso3 = (e) => {
     e.preventDefault();
-    if (!datosChat.capacidad_litros.trim()) return;
+    if (!datosChat.capacidad_litros.trim()) {
+      setAvisoPaso3(
+        datosChat.es_capacidad_personalizada
+          ? 'Ingresa los litros exactos (solo números) para continuar.'
+          : 'Selecciona una capacidad rápida o el botón Personalizado.'
+      );
+      if (datosChat.es_capacidad_personalizada && inputPersonalizadoRef.current) {
+        inputPersonalizadoRef.current.focus();
+      }
+      return;
+    }
+    if (datosChat.fecha_deseada_entrega && datosChat.fecha_deseada_entrega < hoy) {
+      setAvisoPaso3('La fecha deseada de entrega no puede ser anterior a hoy.');
+      return;
+    }
+    setAvisoPaso3('');
     setPaso(4);
   };
 
-  const textoWhatsapp = encodeURIComponent(
-    `Hola Ing. Raúl, registré la solicitud #${idSolicitudCreada || ''} en Equipos Inoxidables Luxman:\n` +
-      `- Sector: ${datosChat.sector}\n` +
-      `- Equipo: ${datosChat.tipo_equipo}\n` +
-      `- Capacidad: ${datosChat.capacidad_litros}\n` +
-      `- Fondo: ${datosChat.tipo_fondo}\n` +
-      `- Empresa: ${datosChat.empresa || datosChat.nombre}`
-  );
+  const lineasWhatsapp = [
+    `Hola Ing. Raúl, registré la solicitud #${idSolicitudCreada || ''} en Equipos Inoxidables Luxman:`,
+    `- Sector: ${datosChat.sector}`,
+    `- Equipo: ${datosChat.tipo_equipo}`,
+    `- Capacidad: ${datosChat.capacidad_litros}`,
+    `- Fondo: ${datosChat.tipo_fondo}`,
+  ];
+  if (datosChat.producto_procesar.trim()) {
+    lineasWhatsapp.push(`- Producto: ${datosChat.producto_procesar.trim()}`);
+  }
+  if (datosChat.condiciones_termicas.trim()) {
+    lineasWhatsapp.push(`- Condiciones térmicas: ${datosChat.condiciones_termicas.trim()}`);
+  }
+  if (datosChat.fecha_deseada_entrega) {
+    lineasWhatsapp.push(
+      `- Fecha deseada: ${formatearFechaLargaMx(datosChat.fecha_deseada_entrega)}`
+    );
+  }
+  lineasWhatsapp.push(`- Empresa: ${datosChat.empresa || datosChat.nombre}`);
+  const textoWhatsapp = encodeURIComponent(lineasWhatsapp.join('\n'));
 
   return (
     <div className={`lx-chat-window ${compacto ? 'lx-chat-window-compact' : ''}`}>
@@ -324,6 +562,13 @@ function VentanaAsistenteBlanca({
           </div>
         )}
 
+        {paso > 3 && resumenGuiadoPaso3 && (
+          <div className="lx-chat-summary-row">
+            <span className="lx-chat-summary-key">Proceso</span>
+            <span className="lx-chat-summary-val">{resumenGuiadoPaso3}</span>
+          </div>
+        )}
+
         {estadoEnvio === 'exito' ? (
           <div className="lx-chat-success">
             <div className="lx-chat-success-head">
@@ -346,10 +591,10 @@ function VentanaAsistenteBlanca({
                 </strong>
               </div>
               <div>
-                <span>Fondo / Notas</span>
+                <span>Fondo / Proceso</span>
                 <strong>
                   Fondo {datosChat.tipo_fondo}
-                  {datosChat.especificaciones ? ` · ${datosChat.especificaciones}` : ''}
+                  {resumenGuiadoPaso3 ? ` · ${resumenGuiadoPaso3}` : ''}
                 </strong>
               </div>
               <div>
@@ -444,34 +689,59 @@ function VentanaAsistenteBlanca({
                     <button
                       key={cap}
                       type="button"
-                      onClick={() =>
-                        setDatosChat((prev) => ({ ...prev, capacidad_litros: cap }))
-                      }
+                      onClick={() => seleccionarCapacidadRapida(cap)}
                       className={`lx-cap-btn ${
-                        datosChat.capacidad_litros === cap ? 'activo' : ''
+                        !datosChat.es_capacidad_personalizada &&
+                        datosChat.capacidad_litros === cap
+                          ? 'activo'
+                          : ''
                       }`}
                     >
                       {cap}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={activarCapacidadPersonalizada}
+                    className={`lx-cap-btn lx-cap-btn-custom ${
+                      datosChat.es_capacidad_personalizada ? 'activo' : ''
+                    }`}
+                  >
+                    Personalizado
+                  </button>
                 </div>
+
+                {datosChat.es_capacidad_personalizada && (
+                  <div className="lx-custom-cap-box mb-3">
+                    <label className="lx-custom-cap-label">
+                      Volumen personalizado en litros (solo números):
+                    </label>
+                    <div className="lx-custom-cap-row">
+                      <input
+                        ref={inputPersonalizadoRef}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={7}
+                        placeholder="Ej. 3500"
+                        className="form-control lx-field-input lx-custom-cap-input"
+                        value={datosChat.litros_personalizados}
+                        onChange={manejarCambioLitrosPersonalizados}
+                      />
+                      <span className="lx-custom-cap-suffix">L</span>
+                    </div>
+                  </div>
+                )}
 
                 <div className="row g-3 mb-3">
                   <div className="col-sm-6">
                     <label className="lx-field-label">Capacidad requerida *</label>
                     <input
                       type="text"
-                      required
-                      maxLength={40}
-                      placeholder="Ej. 1,500 L"
-                      className="form-control lx-field-input"
+                      readOnly
+                      tabIndex={-1}
+                      placeholder="Selecciona una opción arriba"
+                      className="form-control lx-field-input lx-field-readonly"
                       value={datosChat.capacidad_litros}
-                      onChange={(e) =>
-                        setDatosChat((prev) => ({
-                          ...prev,
-                          capacidad_litros: e.target.value,
-                        }))
-                      }
                     />
                   </div>
                   <div className="col-sm-6">
@@ -492,24 +762,98 @@ function VentanaAsistenteBlanca({
                   </div>
                 </div>
 
-                <div className="mb-3">
-                  <label className="lx-field-label">
-                    Producto a procesar, condiciones térmicas y fecha deseada
-                  </label>
-                  <textarea
-                    rows={2}
-                    maxLength={1200}
-                    placeholder="Especificaciones adicionales del proyecto"
+                {/* 1. Producto a procesar con sugerencias dinámicas según sector / equipo */}
+                <div className="lx-guided-field mb-3">
+                  <label className="lx-field-label">Producto a procesar</label>
+                  <div className="lx-suggest-chips">
+                    {sugerenciasProducto.map((sug) => (
+                      <button
+                        key={sug}
+                        type="button"
+                        onClick={() =>
+                          setDatosChat((prev) => ({ ...prev, producto_procesar: sug }))
+                        }
+                        className={`lx-suggest-chip ${
+                          datosChat.producto_procesar === sug ? 'activo' : ''
+                        }`}
+                      >
+                        {sug}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={250}
+                    placeholder="Selecciona una sugerencia o escribe el producto"
                     className="form-control lx-field-input"
-                    value={datosChat.especificaciones}
+                    value={datosChat.producto_procesar}
                     onChange={(e) =>
                       setDatosChat((prev) => ({
                         ...prev,
-                        especificaciones: e.target.value,
+                        producto_procesar: e.target.value,
                       }))
                     }
                   />
                 </div>
+
+                {/* 2. Condiciones térmicas con sugerencias dinámicas según sector y equipo */}
+                <div className="lx-guided-field mb-3">
+                  <label className="lx-field-label">Condiciones térmicas</label>
+                  <div className="lx-suggest-chips">
+                    {sugerenciasTermicas.map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        onClick={() =>
+                          setDatosChat((prev) => ({ ...prev, condiciones_termicas: term }))
+                        }
+                        className={`lx-suggest-chip ${
+                          datosChat.condiciones_termicas === term ? 'activo' : ''
+                        }`}
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={250}
+                    placeholder="Selecciona una condición térmica o escríbela"
+                    className="form-control lx-field-input"
+                    value={datosChat.condiciones_termicas}
+                    onChange={(e) =>
+                      setDatosChat((prev) => ({
+                        ...prev,
+                        condiciones_termicas: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+
+                {/* 3. Fecha deseada de entrega bloqueando fechas anteriores a hoy */}
+                <div className="lx-guided-field mb-3">
+                  <label className="lx-field-label">Fecha deseada de entrega</label>
+                  <input
+                    type="date"
+                    min={hoy}
+                    className="form-control lx-field-input lx-date-input"
+                    value={datosChat.fecha_deseada_entrega}
+                    onChange={(e) => {
+                      setAvisoPaso3('');
+                      setDatosChat((prev) => ({
+                        ...prev,
+                        fecha_deseada_entrega: e.target.value,
+                      }));
+                    }}
+                  />
+                </div>
+
+                {avisoPaso3 && (
+                  <div className="lx-error-inline mb-3">
+                    <AlertTriangle size={16} className="flex-shrink-0 mt-1" />
+                    <span>{avisoPaso3}</span>
+                  </div>
+                )}
 
                 <div className="lx-chat-stage-footer">
                   <button
@@ -649,8 +993,12 @@ function LandingPage() {
     sector: '',
     tipo_equipo: '',
     capacidad_litros: '',
+    es_capacidad_personalizada: false,
+    litros_personalizados: '',
     tipo_fondo: 'Cónico',
-    especificaciones: '',
+    producto_procesar: '',
+    condiciones_termicas: '',
+    fecha_deseada_entrega: '',
     nombre: '',
     empresa: '',
     telefono: '',
@@ -769,8 +1117,12 @@ function LandingPage() {
       sector: '',
       tipo_equipo: '',
       capacidad_litros: '',
+      es_capacidad_personalizada: false,
+      litros_personalizados: '',
       tipo_fondo: 'Cónico',
-      especificaciones: '',
+      producto_procesar: '',
+      condiciones_termicas: '',
+      fecha_deseada_entrega: '',
       nombre: '',
       empresa: '',
       telefono: '',
@@ -787,13 +1139,23 @@ function LandingPage() {
       datosChat.capacidad_litros ? ` (${datosChat.capacidad_litros.trim()})` : ''
     }`.slice(0, 100);
 
+    const detallesConcatenados = construirResumenGuiadoPaso3(datosChat);
+
     const lineasMensaje = [
       `Sector: ${datosChat.sector || 'Otro'}`,
       `Capacidad aprox.: ${datosChat.capacidad_litros || 'Por definir'}`,
       `Tipo de fondo: ${datosChat.tipo_fondo || 'Por definir'}`,
     ];
-    if (datosChat.especificaciones.trim()) {
-      lineasMensaje.push(`Especificaciones: ${datosChat.especificaciones.trim()}`);
+    if (datosChat.producto_procesar.trim()) {
+      lineasMensaje.push(`Producto a procesar: ${datosChat.producto_procesar.trim()}`);
+    }
+    if (datosChat.condiciones_termicas.trim()) {
+      lineasMensaje.push(`Condiciones térmicas: ${datosChat.condiciones_termicas.trim()}`);
+    }
+    if (datosChat.fecha_deseada_entrega) {
+      lineasMensaje.push(
+        `Fecha deseada de entrega: ${formatearFechaLargaMx(datosChat.fecha_deseada_entrega)} (${datosChat.fecha_deseada_entrega})`
+      );
     }
 
     const payload = {
@@ -806,9 +1168,9 @@ function LandingPage() {
       capacidad_litros: datosChat.capacidad_litros.trim(),
       especificaciones: construirDetalleEspecificaciones(
         datosChat.tipo_fondo,
-        datosChat.especificaciones
+        detallesConcatenados
       ),
-      mensaje: lineasMensaje.join('\n'),
+      mensaje: lineasMensaje.join('\n').slice(0, 1950),
     };
 
     try {
@@ -883,8 +1245,8 @@ function LandingPage() {
 
   return (
     <div className="lx-landing">
-      {/* ===== 1. NAVBAR FIJO SUPERIOR (#0A1628) ===== */}
-      <header className="lx-navbar sticky-top">
+      {/* ===== 1. NAVBAR SUPERIOR (#0A1628: STICKY EN PC/TABLETA, ESTÁTICO EN CELULAR) ===== */}
+      <header className="lx-navbar">
         <div className="container lx-navbar-inner">
           <a
             href="#inicio"
@@ -1175,25 +1537,42 @@ function LandingPage() {
         </div>
       </section>
 
-      {/* ===== 4. QUIÉNES SOMOS Y EQUIPOS (FONDO GRIS ACERO CLARO #F4F6F9) ===== */}
-      <section id="quienes-somos" className="lx-band-gray">
+      {/* ===== 4. ¿QUIÉNES SOMOS? Y FABRICAMOS (FONDO GRIS ACERO #F4F6F9 CON TEXTURA TÉCNICA) ===== */}
+      <section id="quienes-somos" className="lx-band-gray lx-about-industrial">
         <div className="container">
           <div className="lx-about-grid">
             <div className="lx-about-col-left">
-              <h2 className="lx-title-dark">Fabricación Industrial en el Valle de México</h2>
+              <h2 className="lx-title-dark">¿Quiénes somos?</h2>
               <p className="lx-body-dark mb-0">
-                Equipos Inoxidables Luxman es un fabricante industrial ubicado en la zona
-                metropolitana del Valle de México (Av. Guadiana 203, Valle de Aragón 3ra Sección,
-                Ecatepec, Estado de México) dedicado al diseño y fabricación de equipos de proceso
-                en acero inoxidable para los sectores agroalimentario, farmacéutico, cosmético y
-                químico industrial.
+                Somos un fabricante especializado en el diseño y manufactura de equipos de proceso
+                en acero inoxidable grado sanitario e industrial (AISI 304 y 316L). Desarrollamos
+                soluciones a la medida para los sectores agroalimentario, farmacéutico, cosmético y
+                químico, cumpliendo con los estándares de soldadura, acabado y resistencia que exige
+                cada planta productiva.
               </p>
+
+              <div className="lx-about-location-card">
+                <span className="lx-about-location-icon" aria-hidden="true">
+                  <MapPin size={18} strokeWidth={2} />
+                </span>
+                <div className="lx-about-location-body">
+                  <strong className="lx-about-location-title">
+                    Planta y Taller — Valle de México
+                  </strong>
+                  <span className="lx-about-location-address">
+                    Av. Guadiana 203, Valle de Aragón 3ra Sección, Ecatepec, Estado de México
+                  </span>
+                </div>
+              </div>
             </div>
 
+            <div className="lx-about-divider" aria-hidden="true" />
+
             <div className="lx-about-col-right">
-              <div className="lx-equipment-list">
+              <h2 className="lx-title-dark lx-fabricamos-heading">Fabricamos</h2>
+              <div className="list-group list-group-flush lx-equipment-list">
                 {EQUIPOS_PRINCIPALES.map((item) => (
-                  <div key={item.numero} className="lx-equipment-row">
+                  <div key={item.numero} className="list-group-item lx-equipment-row">
                     <span className="lx-equipment-num">{item.numero}</span>
                     <div className="lx-equipment-info">
                       <h3 className="lx-equipment-name">{item.nombre}</h3>

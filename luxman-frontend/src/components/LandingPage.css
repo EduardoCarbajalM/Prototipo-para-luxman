@@ -167,11 +167,13 @@
   min-height: 100vh;
 }
 
-/* ---------- 1. NAVBAR STICKY (#0A1628) ---------- */
+/* ---------- 1. NAVBAR (#0A1628: STICKY EN PC/TABLETA, RELATIVE EN CELULAR) ---------- */
 .lx-navbar {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
   background-color: #0a1628;
   border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-  z-index: 1030;
 }
 
 .lx-navbar-inner {
@@ -809,67 +811,157 @@
   background-color: #e2e8f0;
 }
 
-/* ---------- 4. QUIÉNES SOMOS Y EQUIPOS (40% / 60% EN #F4F6F9) ---------- */
+/* ---------- 4. ¿QUIÉNES SOMOS? Y FABRICAMOS (ESTILO BOOTSTRAP INDUSTRIAL EN #F4F6F9) ---------- */
+.lx-about-industrial {
+  position: relative;
+  background-color: #f4f6f9;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%230a1628'%3E%3Cpath d='M24 0v96M48 0v96M72 0v96M0 24h96M0 48h96M0 72h96' stroke-opacity='0.038' stroke-width='1'/%3E%3Cpath d='M96 0H0v96' stroke-opacity='0.058' stroke-width='1'/%3E%3Cpath d='M0 5V0h5M91 0h5v5M0 91v5h5' stroke='%232563eb' stroke-opacity='0.06' stroke-width='1.2'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 96px 96px;
+}
+
 .lx-about-grid {
   display: grid;
-  grid-template-columns: 4fr 6fr;
-  gap: 4rem;
-  align-items: start;
+  grid-template-columns: minmax(0, 4.4fr) 3px minmax(0, 5.6fr);
+  gap: 3rem;
+  align-items: stretch;
+}
+
+.lx-about-col-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
 }
 
 .lx-about-col-left .lx-title-dark {
   margin-bottom: 1.25rem;
 }
 
-.lx-equipment-list {
-  border-top: 1px solid #dce3ec;
+.lx-about-location-card {
+  margin-top: 1.85rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  padding: 1.1rem 1.25rem;
+  background-color: #ffffff;
+  border: 1px solid #dce3ec;
+  border-left: 3px solid #2563eb;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(10, 22, 40, 0.04);
 }
 
-.lx-equipment-row {
+.lx-about-location-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background-color: rgba(37, 99, 235, 0.08);
+  color: #2563eb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.lx-about-location-body {
   display: flex;
-  align-items: baseline;
-  gap: 1.5rem;
-  padding: 1.35rem 0;
-  border-bottom: 1px solid #dce3ec;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.lx-about-location-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #0a1628;
+  letter-spacing: -0.01em;
+}
+
+.lx-about-location-address {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.lx-about-divider {
+  width: 3px;
+  background-color: #2563eb;
+  border-radius: 999px;
+  align-self: stretch;
+}
+
+.lx-fabricamos-heading {
+  margin-bottom: 1.25rem;
+}
+
+.lx-equipment-list {
+  background-color: #ffffff;
+  border: 1px solid #dce3ec !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(10, 22, 40, 0.04);
+}
+
+.lx-equipment-row.list-group-item {
+  background-color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 1.15rem 1.35rem;
+  border-color: #e2e8f0;
+  transition: background-color 0.16s ease;
+}
+
+.lx-equipment-row.list-group-item:hover {
+  background-color: #f8fafc;
 }
 
 .lx-equipment-num {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: #64748b;
-  min-width: 26px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #2563eb;
+  background-color: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  border-radius: 6px;
+  min-width: 36px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .lx-equipment-info {
   flex: 1;
+  min-width: 0;
 }
 
 .lx-equipment-name {
-  font-size: 1.08rem;
-  font-weight: 600;
+  font-size: 1.03rem;
+  font-weight: 700;
   color: #0a1628;
-  margin-bottom: 0.2rem;
+  margin-bottom: 0.18rem;
 }
 
 .lx-equipment-desc {
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   color: #475569;
-  line-height: 1.5;
+  line-height: 1.48;
 }
 
 .lx-equipment-link {
   background: none;
   border: none;
   padding: 0;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 600;
-  color: #0a1628;
+  color: #2563eb;
   white-space: nowrap;
   cursor: pointer;
+  transition: color 0.15s ease;
 }
 
 .lx-equipment-link:hover {
+  color: #0a1628;
   text-decoration: underline;
 }
 
@@ -1159,6 +1251,97 @@
   background-color: #0a1628;
   border-color: #0a1628;
   color: #ffffff;
+}
+
+.lx-cap-btn-custom {
+  border-style: dashed;
+}
+
+.lx-cap-btn-custom.activo {
+  border-style: solid;
+  background-color: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.lx-custom-cap-box {
+  background-color: #f8fafc;
+  border: 1px solid #dbe3ee;
+  border-radius: 6px;
+  padding: 0.7rem 0.85rem;
+}
+
+.lx-custom-cap-label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 0.38rem;
+}
+
+.lx-custom-cap-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 220px;
+}
+
+.lx-custom-cap-input {
+  max-width: 155px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-weight: 600;
+}
+
+.lx-custom-cap-suffix {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #0a1628;
+}
+
+.lx-field-readonly {
+  background-color: #f1f5f9 !important;
+  color: #0a1628 !important;
+  font-weight: 700 !important;
+  cursor: not-allowed;
+}
+
+.lx-field-readonly:focus {
+  border-color: #cbd5e1 !important;
+  box-shadow: none !important;
+}
+
+.lx-suggest-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.48rem;
+}
+
+.lx-suggest-chip {
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 0.26rem 0.72rem;
+  font-size: 0.77rem;
+  font-weight: 500;
+  color: #334155;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.lx-suggest-chip:hover {
+  border-color: #2563eb;
+  color: #0a1628;
+  background-color: #eff6ff;
+}
+
+.lx-suggest-chip.activo {
+  background-color: #0a1628;
+  border-color: #0a1628;
+  color: #ffffff;
+  font-weight: 600;
 }
 
 .lx-field-label {
@@ -1644,8 +1827,30 @@
 
 /* ---------- ADAPTACIÓN RESPONSIVA DEL HERO, SHOWCASE MULTI-TARJETA Y LIGHTBOX ---------- */
 @media (min-width: 768px) and (max-width: 1023px) {
+  .lx-landing .lx-navbar {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+  }
+
   .lx-landing .lx-hero-editorial {
     padding-bottom: 3.5rem;
+  }
+
+  .lx-landing .lx-about-grid {
+    grid-template-columns: minmax(0, 4.3fr) 3px minmax(0, 5.7fr);
+    gap: 1.75rem;
+    align-items: stretch;
+  }
+
+  .lx-landing .lx-equipment-row.list-group-item {
+    flex-wrap: wrap;
+    padding: 1rem 1.1rem;
+    gap: 0.55rem 0.9rem;
+  }
+
+  .lx-landing .lx-equipment-link {
+    margin-left: 2.95rem;
   }
 
   .lx-landing .lx-showcase-nav {
@@ -1683,8 +1888,42 @@
 }
 
 @media (max-width: 767px) {
+  .lx-landing .lx-navbar {
+    position: relative;
+    top: auto;
+    z-index: 1000;
+  }
+
   .lx-landing .lx-hero-editorial {
     padding-bottom: 2.75rem;
+  }
+
+  .lx-landing .lx-about-grid {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+
+  .lx-landing .lx-about-divider {
+    width: 72px;
+    height: 3px;
+    align-self: flex-start;
+  }
+
+  .lx-landing .lx-equipment-row.list-group-item {
+    flex-wrap: wrap;
+    padding: 1rem 1.05rem;
+    gap: 0.5rem 0.85rem;
+  }
+
+  .lx-landing .lx-equipment-link {
+    margin-left: 2.9rem;
+  }
+
+  .lx-landing .lx-suggest-chip,
+  .lx-landing .lx-cap-btn {
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
   }
 
   .lx-landing .lx-showcase-header {

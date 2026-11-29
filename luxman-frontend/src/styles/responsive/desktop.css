@@ -34,7 +34,25 @@
   }
 
   /* Ajustes amplios de escritorio para la Landing Page Editorial */
+  .lx-landing .lx-navbar {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+  }
+
   .lx-landing .lx-hero-navy {
     padding-top: 6rem;
+  }
+
+  .lx-landing .lx-about-grid {
+    grid-template-columns: minmax(0, 4.4fr) 3px minmax(0, 5.6fr);
+    gap: 3rem;
+    align-items: stretch;
+  }
+
+  .lx-landing .lx-about-divider {
+    width: 3px;
+    background-color: #2563eb;
+    align-self: stretch;
   }
 }
