@@ -58,10 +58,7 @@ function AccesoAdmin({ alAccesoCorrecto, alVolver }) {
         transition={{ duration: 0.6, ease: 'easeOut' }}
       >
         <div className="card-body p-4 p-md-5 text-center">
-          <span className="badge text-bg-primary text-uppercase px-3 py-2 mb-3">
-            Zona Restringida
-          </span>
-          <h2 className="fw-bold mb-1">Panel Directivo</h2>
+          <h2 className="fw-bold mt-0 mb-2">Panel Directivo</h2>
           <p className="text-secondary mb-4">
             Bienvenido, Ing. Raúl Romero. Ingresa tu PIN de 5 dígitos.
           </p>
