@@ -71,6 +71,8 @@ function etiquetaAccionBitacora(accion) {
       return { texto: 'Solicitud aprobada', clase: 'text-bg-success' };
     case 'ENVIO_COTIZACION':
       return { texto: 'Cotización enviada', clase: 'text-bg-primary' };
+    case 'ACTA_ENTREGA':
+      return { texto: 'Acta de entrega', clase: 'text-bg-success' };
     case 'RECHAZO_SOLICITUD':
       return { texto: 'Solicitud rechazada', clase: 'text-bg-secondary' };
     case 'DESCARGA_RESPALDO':

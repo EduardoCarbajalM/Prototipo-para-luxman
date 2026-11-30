@@ -11,11 +11,19 @@ namespace LuxmanErp.Controllers
     {
         private readonly ActaEntregaService servicioActas;
         private readonly ActaEntregaPdfService servicioPdf;
+        private readonly BitacoraAuditoriaService bitacora;
+        private readonly AdminAuthService auth;
 
-        public ActaEntregaController(ActaEntregaService servicioActas, ActaEntregaPdfService servicioPdf)
+        public ActaEntregaController(
+            ActaEntregaService servicioActas,
+            ActaEntregaPdfService servicioPdf,
+            BitacoraAuditoriaService bitacora,
+            AdminAuthService auth)
         {
             this.servicioActas = servicioActas;
             this.servicioPdf = servicioPdf;
+            this.bitacora = bitacora;
+            this.auth = auth;
         }
 
         [HttpGet]
@@ -32,7 +40,9 @@ namespace LuxmanErp.Controllers
         }
 
         [HttpPost]
-        public IActionResult Crear([FromBody] ActaEntregaRequestDTO datos)
+        public IActionResult Crear(
+            [FromBody] ActaEntregaRequestDTO datos,
+            [FromHeader(Name = "X-Admin-Token")] string? token)
         {
             if (datos == null)
                 return BadRequest("No se recibieron los datos del acta de entrega.");
@@ -40,6 +50,17 @@ namespace LuxmanErp.Controllers
             try
             {
                 var creada = servicioActas.Crear(datos);
+
+                string rolActor = auth.ObtenerRolToken(token) ?? AdminAuthService.RolDirector;
+                string refProyecto = !string.IsNullOrWhiteSpace(creada.FolioProyecto)
+                    ? creada.FolioProyecto
+                    : $"#{creada.IdProyecto}";
+
+                bitacora.Registrar(
+                    rolActor,
+                    "ACTA_ENTREGA",
+                    $"Acta de entrega {creada.CodigoFolio} firmada por {creada.NombreReceptor} para el proyecto {refProyecto}; avanzado a Paso 5: Entregado.");
+
                 return Ok(creada);
             }
             catch (ArgumentException errorValidacion)

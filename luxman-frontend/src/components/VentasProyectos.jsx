@@ -132,7 +132,7 @@ function obtenerMetaEstadoFacturacion(estado_facturacion) {
   return { clase: "text-bg-warning text-dark", etiqueta: "Facturación Pendiente" };
 }
 
-function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
+function VentasProyectos({ borradorInicial, alConsumirBorrador, alIrAActaEntrega }) {
   const [proyectos, setProyectos] = useState([]);
   const [papelera, setPapelera] = useState([]);
   const [clientes, setClientes] = useState([]);
@@ -539,6 +539,12 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
 
   async function cambiarEtapaFabricacion(proyecto, nuevaEtapa) {
     if (nuevaEtapa === proyecto.etapa_fabricacion) return;
+    if (nuevaEtapa === "Entregado" && !proyecto.acta_entrega_generada) {
+      setError(
+        "No se puede marcar como Entregado sin generar antes el Acta de Entrega Logística firmada."
+      );
+      return;
+    }
     try {
       const respuesta = await fetch(`${URL_PROYECTOS}/${proyecto.id_proyecto}/etapa`, {
         method: "PATCH",
@@ -547,11 +553,12 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
       });
       if (!respuesta.ok) throw new Error(await respuesta.text());
       const actualizado = await respuesta.json();
+      setError("");
       setProyectos((prev) =>
         prev.map((p) => (p.id_proyecto === actualizado.id_proyecto ? actualizado : p))
       );
     } catch (err) {
-      setError("No se pudo actualizar la etapa de fabricación: " + err.message);
+      setError(err.message || "No se pudo actualizar la etapa de fabricación.");
     }
   }
 
@@ -1029,6 +1036,11 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
               p.estado_venta === "APROBADO" &&
               p.estado_facturacion &&
               p.estado_facturacion.toUpperCase() !== "PENDIENTE";
+            const actaFirmada = Boolean(p.acta_entrega_generada);
+            const enPaso4SinActa =
+              p.estado_venta === "APROBADO" &&
+              p.etapa_fabricacion === "Listo para Entrega" &&
+              !actaFirmada;
 
             return (
               <div key={p.id_proyecto} className="card shadow-sm border-0">
@@ -1056,6 +1068,23 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
                         {p.folio_calculo && (
                           <span className="badge text-bg-info-subtle text-primary border">
                             CALC-{String(p.folio_calculo).padStart(5, "0")}
+                          </span>
+                        )}
+                        {actaFirmada && (
+                          <span
+                            className="badge bg-success-subtle text-success-emphasis border border-success-subtle d-inline-flex align-items-center gap-1"
+                            title={
+                              p.nombre_receptor_acta
+                                ? `Recibió: ${p.nombre_receptor_acta}${
+                                    p.fecha_acta_entrega
+                                      ? ` (${formatearFechaCorta(p.fecha_acta_entrega)})`
+                                      : ""
+                                  }`
+                                : "Acta de Entrega Logística firmada"
+                            }
+                          >
+                            <FileCheck2 size={12} />
+                            <span>Acta de Entrega Firmada</span>
                           </span>
                         )}
                       </div>
@@ -1134,15 +1163,30 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
 
                         <select
                           className="form-select form-select-sm"
-                          style={{ maxWidth: "290px" }}
+                          style={{ maxWidth: "310px" }}
                           value={p.etapa_fabricacion}
                           onChange={(e) => cambiarEtapaFabricacion(p, e.target.value)}
                         >
-                          {PASOS_FABRICACION.map((etapa, idx) => (
-                            <option key={etapa} value={etapa}>
-                              Paso {idx + 1}: {etapa}
-                            </option>
-                          ))}
+                          {PASOS_FABRICACION.map((etapa, idx) => {
+                            const bloqueadaPorActa = etapa === "Entregado" && !actaFirmada;
+                            return (
+                              <option
+                                key={etapa}
+                                value={etapa}
+                                disabled={bloqueadaPorActa}
+                                title={
+                                  bloqueadaPorActa
+                                    ? "Requiere Acta de Entrega Logística firmada"
+                                    : undefined
+                                }
+                              >
+                                Paso {idx + 1}: {etapa}
+                                {bloqueadaPorActa
+                                  ? " — Requiere Acta de Entrega Logística firmada"
+                                  : ""}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
 
@@ -1164,27 +1208,68 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
                           const num = idx + 1;
                           const completado = num <= pasoActual;
                           const esActual = num === pasoActual;
+                          const bloqueadaPorActa = etapa === "Entregado" && !actaFirmada;
                           return (
                             <div className="col" key={etapa}>
-                              <button
-                                type="button"
-                                onClick={() => cambiarEtapaFabricacion(p, etapa)}
-                                className={`btn btn-sm w-100 py-1 px-1 text-truncate ${
-                                  esActual
-                                    ? "btn-primary fw-bold"
-                                    : completado
-                                    ? "btn-success-subtle text-success fw-semibold border border-success-subtle"
-                                    : "btn-outline-secondary"
-                                }`}
-                                style={{ fontSize: "0.72rem" }}
-                                title={`Cambiar a: ${etapa}`}
+                              <span
+                                className="d-block w-100"
+                                title={
+                                  bloqueadaPorActa
+                                    ? "Requiere Acta de Entrega Logística firmada"
+                                    : `Cambiar a: ${etapa}`
+                                }
+                                style={bloqueadaPorActa ? { cursor: "not-allowed" } : undefined}
                               >
-                                {num}. {etapa}
-                              </button>
+                                <button
+                                  type="button"
+                                  disabled={bloqueadaPorActa}
+                                  onClick={() => cambiarEtapaFabricacion(p, etapa)}
+                                  className={`btn btn-sm w-100 py-1 px-1 text-truncate ${
+                                    esActual
+                                      ? "btn-primary fw-bold"
+                                      : completado
+                                      ? "btn-success-subtle text-success fw-semibold border border-success-subtle"
+                                      : "btn-outline-secondary"
+                                  }`}
+                                  style={{
+                                    fontSize: "0.72rem",
+                                    ...(bloqueadaPorActa
+                                      ? { pointerEvents: "none", opacity: 0.55 }
+                                      : {}),
+                                  }}
+                                >
+                                  {num}. {etapa}
+                                </button>
+                              </span>
                             </div>
                           );
                         })}
                       </div>
+
+                      {enPaso4SinActa && (
+                        <div className="mt-2 p-2 px-3 rounded-2 bg-primary-subtle border border-primary-subtle d-flex flex-wrap justify-content-between align-items-center gap-2">
+                          <span className="small text-primary-emphasis">
+                            <strong>Listo para entrega:</strong> Requiere Acta de Entrega Logística
+                            firmada para avanzar a <strong>Paso 5: Entregado</strong>.
+                          </span>
+                          {alIrAActaEntrega && (
+                            <button
+                              type="button"
+                              onClick={() => alIrAActaEntrega(p.id_proyecto)}
+                              className="btn btn-primary btn-sm fw-bold d-inline-flex align-items-center gap-1 shadow-sm"
+                            >
+                              <FileCheck2 size={15} />
+                              <span>Generar Acta de Entrega</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {!actaFirmada && !enPaso4SinActa && (
+                        <div className="mt-2 small text-secondary" style={{ fontSize: "0.75rem" }}>
+                          Paso 5 (Entregado): Requiere Acta de Entrega Logística firmada.
+                        </div>
+                      )}
                     </div>
                   )}
 

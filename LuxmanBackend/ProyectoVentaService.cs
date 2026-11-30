@@ -195,6 +195,9 @@ namespace LuxmanErp.Services
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS fecha_facturacion TIMESTAMP;
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS estado_venta VARCHAR(20) DEFAULT 'COTIZADO';
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS etapa_fabricacion VARCHAR(80) DEFAULT 'Cotizado';
+                ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS acta_entrega_generada BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS fecha_acta_entrega TIMESTAMPTZ;
+                ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS nombre_receptor_acta VARCHAR(150);
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS fecha_compromiso_entrega DATE;
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS fecha_creacion TIMESTAMP DEFAULT NOW();
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS fecha_cierre TIMESTAMP;
@@ -207,6 +210,12 @@ namespace LuxmanErp.Services
                 UPDATE proyectos_venta SET subtotal_factura = 0 WHERE subtotal_factura IS NULL;
                 UPDATE proyectos_venta SET iva_factura = 0 WHERE iva_factura IS NULL;
                 UPDATE proyectos_venta SET total_factura = 0 WHERE total_factura IS NULL;
+
+                -- proyectos historicos que ya estan en etapa 5 (Entregado) conservan acta_entrega_generada = TRUE
+                UPDATE proyectos_venta
+                SET acta_entrega_generada = TRUE
+                WHERE etapa_fabricacion = 'Entregado'
+                  AND NOT COALESCE(acta_entrega_generada, FALSE);
 
                 UPDATE proyectos_venta
                 SET folio = 'LUX-' || EXTRACT(YEAR FROM COALESCE(fecha_creacion, NOW()))::int || '-' || LPAD(GREATEST(COALESCE(numero_folio, id_proyecto), 1)::text, 3, '0')
@@ -322,7 +331,10 @@ namespace LuxmanErp.Services
                    pv.uso_cfdi, pv.regimen_fiscal, pv.metodo_pago, pv.forma_pago,
                    pv.subtotal_factura, pv.iva_factura, pv.total_factura,
                    pv.estado_facturacion, pv.folio_factura, pv.fecha_facturacion,
-                   pv.folio
+                   pv.folio,
+                   COALESCE(pv.acta_entrega_generada, FALSE),
+                   pv.fecha_acta_entrega,
+                   pv.nombre_receptor_acta
             FROM proyectos_venta pv
             LEFT JOIN clientes cl ON cl.id_cliente = pv.id_cliente";
 
@@ -883,6 +895,25 @@ namespace LuxmanErp.Services
             conexion.Open();
             AsegurarTabla(conexion);
 
+            if (string.Equals(etapaExacta, "Entregado", StringComparison.OrdinalIgnoreCase))
+            {
+                using var cmdVerificar = new NpgsqlCommand(@"
+                    SELECT COALESCE(acta_entrega_generada, FALSE)
+                    FROM proyectos_venta
+                    WHERE id_proyecto = @id_proyecto AND NOT COALESCE(eliminado, FALSE);", conexion);
+                cmdVerificar.Parameters.AddWithValue("id_proyecto", id_proyecto);
+                object? valorActa = cmdVerificar.ExecuteScalar();
+                if (valorActa == null)
+                    return null;
+
+                bool tieneActa = Convert.ToBoolean(valorActa);
+                if (!tieneActa)
+                {
+                    throw new ArgumentException(
+                        "No se puede marcar como Entregado sin generar antes el Acta de Entrega Logística firmada.");
+                }
+            }
+
             using var comando = new NpgsqlCommand(@"
                 UPDATE proyectos_venta
                 SET etapa_fabricacion = @etapa_fabricacion
@@ -1163,6 +1194,20 @@ namespace LuxmanErp.Services
                 ? lector.GetString(30).Trim()
                 : null;
 
+            bool actaGenerada = lector.FieldCount > 31 && !lector.IsDBNull(31) && lector.GetBoolean(31);
+            DateTimeOffset? fechaActa = null;
+            if (lector.FieldCount > 32 && !lector.IsDBNull(32))
+            {
+                object valFechaActa = lector.GetValue(32);
+                if (valFechaActa is DateTimeOffset dto)
+                    fechaActa = dto;
+                else if (valFechaActa is DateTime dt)
+                    fechaActa = new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc));
+            }
+            string? receptorActa = lector.FieldCount > 33 && !lector.IsDBNull(33)
+                ? lector.GetString(33)
+                : null;
+
             return new ProyectoVenta
             {
                 IdProyecto = idProy,
@@ -1183,6 +1228,9 @@ namespace LuxmanErp.Services
                 RazonSocialFacturacion = lector.IsDBNull(12) ? null : lector.GetString(12),
                 EstadoVenta = lector.IsDBNull(13) ? "COTIZADO" : lector.GetString(13),
                 EtapaFabricacion = lector.IsDBNull(14) ? "Cotizado" : lector.GetString(14),
+                ActaEntregaGenerada = actaGenerada,
+                FechaActaEntrega = fechaActa,
+                NombreReceptorActa = receptorActa,
                 FechaCompromisoEntrega = lector.IsDBNull(15)
                     ? null
                     : lector.GetDateTime(15).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),

@@ -11,7 +11,7 @@ import {
   Building2,
   Calendar,
 } from "lucide-react";
-import { URL_BASE } from "../api";
+import { URL_BASE, obtenerTokenAdmin } from "../api";
 
 const URL_ACTAS = `${URL_BASE}/api/actas_entrega`;
 const URL_PROYECTOS = `${URL_BASE}/api/proyectos_venta`;
@@ -37,7 +37,11 @@ const formatearFechaHora = (fechaIso) => {
   });
 };
 
-function ActaEntregaLogistica({ alIrAVentas }) {
+function ActaEntregaLogistica({
+  idProyectoPreseleccionado,
+  alConsumirPreseleccion,
+  alIrAVentas,
+}) {
   const lienzoRef = useRef(null);
   const [dibujando, setDibujando] = useState(false);
   const [hayFirma, setHayFirma] = useState(false);
@@ -69,8 +73,6 @@ function ActaEntregaLogistica({ alIrAVentas }) {
       const urlTemporal = URL.createObjectURL(archivoBlob);
       const enlace = document.createElement("a");
       enlace.href = urlTemporal;
-      enlace.target = "_blank";
-      enlace.rel = "noopener noreferrer";
       enlace.download = `Acta_Entrega_Luxman_${acta.codigo_folio}.pdf`;
       document.body.appendChild(enlace);
       enlace.click();
@@ -93,9 +95,22 @@ function ActaEntregaLogistica({ alIrAVentas }) {
 
       if (resProyectos.ok) {
         const todosProyectos = await resProyectos.json();
-        const elegibles = (Array.isArray(todosProyectos) ? todosProyectos : []).filter(
-          (p) => p.estado_venta === "APROBADO" && p.etapa_fabricacion !== "Entregado"
-        );
+        const elegibles = (Array.isArray(todosProyectos) ? todosProyectos : [])
+          .filter(
+            (p) =>
+              p.estado_venta === "APROBADO" &&
+              p.etapa_fabricacion !== "Entregado" &&
+              !p.acta_entrega_generada
+          )
+          .sort((a, b) => {
+            const aListo = a.etapa_fabricacion === "Listo para Entrega" ? 1 : 0;
+            const bListo = b.etapa_fabricacion === "Listo para Entrega" ? 1 : 0;
+            if (aListo !== bListo) return bListo - aListo;
+            const fechaA = a.fecha_creacion ? new Date(a.fecha_creacion).getTime() : 0;
+            const fechaB = b.fecha_creacion ? new Date(b.fecha_creacion).getTime() : 0;
+            if (fechaA !== fechaB) return fechaB - fechaA;
+            return Number(b.id_proyecto || 0) - Number(a.id_proyecto || 0);
+          });
         setProyectosPendientes(elegibles);
       }
 
@@ -113,6 +128,32 @@ function ActaEntregaLogistica({ alIrAVentas }) {
   useEffect(() => {
     cargarDatos();
   }, [cargarDatos]);
+
+  useEffect(() => {
+    if (idProyectoPreseleccionado == null || cargandoDatos) return;
+    const idTexto = String(idProyectoPreseleccionado);
+    const existe = proyectosPendientes.some((p) => String(p.id_proyecto) === idTexto);
+    if (existe) {
+      setIdProyecto(idTexto);
+      setMensajeError("");
+      setActaRecienGuardada(null);
+    }
+    if (alConsumirPreseleccion) {
+      alConsumirPreseleccion();
+    }
+  }, [idProyectoPreseleccionado, cargandoDatos, proyectosPendientes, alConsumirPreseleccion]);
+
+  const proyectosPaso4 = useMemo(
+    () => proyectosPendientes.filter((p) => p.etapa_fabricacion === "Listo para Entrega"),
+    [proyectosPendientes]
+  );
+
+  const proyectosEnProceso = useMemo(
+    () => proyectosPendientes.filter((p) => p.etapa_fabricacion !== "Listo para Entrega"),
+    [proyectosPendientes]
+  );
+
+  const puedeConfirmarActa = Boolean(id_proyecto && nombre_receptor.trim() && hayFirma);
 
   const proyectoSeleccionadoObj = useMemo(
     () =>
@@ -185,9 +226,13 @@ function ActaEntregaLogistica({ alIrAVentas }) {
     const firma_base64 = lienzoRef.current.toDataURL("image/png");
 
     try {
+      const tokenDirectivo = obtenerTokenAdmin();
       const respuesta = await fetch(URL_ACTAS, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(tokenDirectivo ? { "X-Admin-Token": tokenDirectivo } : {}),
+        },
         body: JSON.stringify({
           id_proyecto: parseInt(id_proyecto, 10),
           nombre_receptor: nombre_receptor.trim(),
@@ -208,7 +253,7 @@ function ActaEntregaLogistica({ alIrAVentas }) {
       setPuestoReceptor("");
       setObservaciones("");
       limpiarFirma();
-      await cargarDatos();
+      await Promise.all([descargarPdfActa(guardada), cargarDatos()]);
     } catch (err) {
       setMensajeError(err.message || "Error al guardar el acta de entrega.");
     } finally {
@@ -242,20 +287,41 @@ function ActaEntregaLogistica({ alIrAVentas }) {
         </div>
 
         {actaRecienGuardada && (
-          <div className="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 mb-4">
+          <div className="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 mb-4 shadow-sm">
             <div className="d-flex align-items-center gap-2 small">
               <CheckCircle2 size={18} className="flex-shrink-0" />
               <span>
-                Acta <strong>{actaRecienGuardada.codigo_folio}</strong> guardada en PostgreSQL. El proyecto{" "}
-                <strong>{actaRecienGuardada.folio_proyecto}</strong> pasó automáticamente a etapa{" "}
-                <strong>Entregado</strong>.
+                Acta <strong>{actaRecienGuardada.codigo_folio}</strong> confirmada con firma digital y{" "}
+                <strong>PDF descargado automáticamente</strong>. El proyecto{" "}
+                <strong>{actaRecienGuardada.folio_proyecto}</strong> quedó cerrado en{" "}
+                <strong>Paso 5: Entregado</strong>.
               </span>
             </div>
-            <button
-              type="button"
-              className="btn-close btn-sm"
-              onClick={() => setActaRecienGuardada(null)}
-            />
+            <div className="d-flex align-items-center gap-2">
+              <button
+                type="button"
+                onClick={() => descargarPdfActa(actaRecienGuardada)}
+                disabled={idDescargandoPdf === actaRecienGuardada.id_acta}
+                className="btn btn-outline-success btn-sm py-0 px-2 d-inline-flex align-items-center gap-1"
+              >
+                <FileDown size={13} />
+                <span>Descargar PDF</span>
+              </button>
+              {alIrAVentas && (
+                <button
+                  type="button"
+                  onClick={alIrAVentas}
+                  className="btn btn-success btn-sm py-0 px-2"
+                >
+                  Ver en Ventas y Proyectos
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-close btn-sm"
+                onClick={() => setActaRecienGuardada(null)}
+              />
+            </div>
           </div>
         )}
 
@@ -297,12 +363,26 @@ function ActaEntregaLogistica({ alIrAVentas }) {
                   required
                 >
                   <option value="">— Selecciona un proyecto APROBADO pendiente de entrega —</option>
-                  {proyectosPendientes.map((p) => (
-                    <option key={p.id_proyecto} value={p.id_proyecto}>
-                      {p.codigo_folio} • {p.nombre_proyecto} —{" "}
-                      {p.nombre_cliente || "Sin cliente"} (Etapa: {p.etapa_fabricacion})
-                    </option>
-                  ))}
+                  {proyectosPaso4.length > 0 && (
+                    <optgroup label="Paso 4 — Listo para Entrega (Prioritarios)">
+                      {proyectosPaso4.map((p) => (
+                        <option key={p.id_proyecto} value={p.id_proyecto}>
+                          {p.codigo_folio} • {p.nombre_proyecto} —{" "}
+                          {p.nombre_cliente || "Sin cliente"} (Listo para Entrega)
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {proyectosEnProceso.length > 0 && (
+                    <optgroup label="En taller / Etapas previas (Pasos 1 a 3)">
+                      {proyectosEnProceso.map((p) => (
+                        <option key={p.id_proyecto} value={p.id_proyecto}>
+                          {p.codigo_folio} • {p.nombre_proyecto} —{" "}
+                          {p.nombre_cliente || "Sin cliente"} (Etapa: {p.etapa_fabricacion})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
 
                 {proyectoSeleccionadoObj && (
@@ -394,6 +474,17 @@ function ActaEntregaLogistica({ alIrAVentas }) {
                   onPointerUp={terminarFirma}
                   onPointerLeave={terminarFirma}
                 />
+                {hayFirma ? (
+                  <div className="mt-1 small text-success fw-semibold d-flex align-items-center gap-1">
+                    <CheckCircle2 size={14} />
+                    <span>Firma digital del cliente capturada.</span>
+                  </div>
+                ) : (
+                  <div className="mt-1 small text-secondary">
+                    Requisito obligatorio: captura la firma del receptor en el recuadro para
+                    habilitar la confirmación del acta.
+                  </div>
+                )}
               </div>
             </div>
 
@@ -407,18 +498,23 @@ function ActaEntregaLogistica({ alIrAVentas }) {
             <div className="mt-3">
               <button
                 type="submit"
-                disabled={guardando || proyectosPendientes.length === 0}
+                disabled={guardando || proyectosPendientes.length === 0 || !puedeConfirmarActa}
+                title={
+                  !puedeConfirmarActa
+                    ? "Selecciona proyecto, ingresa el nombre del receptor y captura la firma del cliente"
+                    : undefined
+                }
                 className="btn btn-success px-4 py-2 fw-bold d-inline-flex align-items-center gap-2"
               >
                 {guardando ? (
                   <>
                     <Loader2 size={18} className="mb-spinner" />
-                    <span>Guardando acta en PostgreSQL...</span>
+                    <span>Generando acta y descargando PDF...</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 size={18} />
-                    <span>Guardar Acta y Marcar como Entregado</span>
+                    <span>Generar Acta de Entrega y Marcar como Entregado</span>
                   </>
                 )}
               </button>

@@ -6,7 +6,7 @@ using LuxmanErp.Models;
 
 namespace LuxmanErp.Services
 {
-    // gestiona las actas de entrega logistica y actualiza automaticamente el proyecto a Entregado
+    // gestiona las actas de entrega logistica y desbloquea/avanza automaticamente el proyecto a Paso 5: Entregado
     public class ActaEntregaService
     {
         private readonly string cadenaConexion;
@@ -58,7 +58,25 @@ namespace LuxmanErp.Services
                 ALTER TABLE actas_entrega ADD COLUMN IF NOT EXISTS eliminado BOOLEAN DEFAULT FALSE;
 
                 UPDATE actas_entrega SET numero_folio = id_acta WHERE numero_folio IS NULL OR numero_folio <= 0;
-                UPDATE actas_entrega SET eliminado = FALSE WHERE eliminado IS NULL;", conexion);
+                UPDATE actas_entrega SET eliminado = FALSE WHERE eliminado IS NULL;
+
+                -- sincroniza en proyectos_venta las actas existentes y los proyectos historicos en etapa Entregado
+                UPDATE proyectos_venta pv
+                SET acta_entrega_generada = TRUE,
+                    fecha_acta_entrega = COALESCE(pv.fecha_acta_entrega, ae.fecha_entrega),
+                    nombre_receptor_acta = COALESCE(NULLIF(TRIM(pv.nombre_receptor_acta), ''), ae.nombre_receptor)
+                FROM (
+                    SELECT DISTINCT ON (id_proyecto) id_proyecto, fecha_entrega, nombre_receptor
+                    FROM actas_entrega
+                    WHERE NOT COALESCE(eliminado, FALSE) AND id_proyecto IS NOT NULL
+                    ORDER BY id_proyecto, id_acta DESC
+                ) ae
+                WHERE pv.id_proyecto = ae.id_proyecto;
+
+                UPDATE proyectos_venta
+                SET acta_entrega_generada = TRUE
+                WHERE etapa_fabricacion = 'Entregado'
+                  AND NOT COALESCE(acta_entrega_generada, FALSE);", conexion);
             cmd.ExecuteNonQuery();
         }
 
@@ -84,7 +102,8 @@ namespace LuxmanErp.Services
                    pv.nombre_proyecto,
                    COALESCE(cl.nombre_cliente, pv.razon_social_facturacion, 'Sin cliente asignado') AS nombre_cliente,
                    ae.nombre_receptor, ae.puesto_receptor, ae.observaciones,
-                   ae.firma_base64, ae.fecha_entrega, ae.eliminado
+                   ae.firma_base64, ae.fecha_entrega, ae.eliminado,
+                   pv.folio AS codigo_folio_proy
             FROM actas_entrega ae
             LEFT JOIN proyectos_venta pv ON pv.id_proyecto = ae.id_proyecto
             LEFT JOIN clientes cl ON cl.id_cliente = pv.id_cliente";
@@ -131,8 +150,13 @@ namespace LuxmanErp.Services
             if (string.IsNullOrWhiteSpace(datos.NombreReceptor))
                 throw new ArgumentException("El nombre de quien recibe el equipo (nombre_receptor) es obligatorio.");
 
-            if (string.IsNullOrWhiteSpace(datos.FirmaBase64) || !datos.FirmaBase64.StartsWith("data:image/"))
-                throw new ArgumentException("La firma digital de recepción (firma_base64) es obligatoria.");
+            string firmaLimpia = (datos.FirmaBase64 ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(firmaLimpia) ||
+                !firmaLimpia.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) ||
+                firmaLimpia.Length < 80)
+            {
+                throw new ArgumentException("La firma digital del cliente en el recuadro es obligatoria.");
+            }
 
             string receptorLimpio = datos.NombreReceptor.Trim();
             if (receptorLimpio.Length > 150)
@@ -155,26 +179,34 @@ namespace LuxmanErp.Services
             int idActaCreada;
             using (var transaccion = conexion.BeginTransaction())
             {
-                // verificamos que el proyecto exista
-                using (var cmdExiste = new NpgsqlCommand(
-                    "SELECT 1 FROM proyectos_venta WHERE id_proyecto = @id_proyecto AND NOT COALESCE(eliminado, FALSE);",
+                using (var cmdExiste = new NpgsqlCommand(@"
+                    SELECT estado_venta
+                    FROM proyectos_venta
+                    WHERE id_proyecto = @id_proyecto AND NOT COALESCE(eliminado, FALSE)
+                    FOR UPDATE;",
                     conexion, transaccion))
                 {
                     cmdExiste.Parameters.AddWithValue("id_proyecto", datos.IdProyecto);
-                    if (cmdExiste.ExecuteScalar() == null)
+                    object? estadoObj = cmdExiste.ExecuteScalar();
+                    if (estadoObj == null)
                         throw new ArgumentException("El proyecto seleccionado no existe o fue eliminado.");
+
+                    string estadoVenta = Convert.ToString(estadoObj)?.Trim().ToUpperInvariant() ?? "";
+                    if (estadoVenta != "APROBADO")
+                        throw new ArgumentException("Únicamente se puede generar Acta de Entrega para proyectos aprobados.");
                 }
 
                 int folioDisponible = ObtenerMenorFolioDisponible(conexion, transaccion);
+                DateTime ahora = MemebretePdfService.AhoraMexico();
 
                 using (var cmdInsert = new NpgsqlCommand(@"
                     INSERT INTO actas_entrega (
                         numero_folio, id_proyecto, nombre_receptor, puesto_receptor,
-                        observaciones, firma_base64, eliminado
+                        observaciones, firma_base64, fecha_entrega, eliminado
                     )
                     VALUES (
                         @numero_folio, @id_proyecto, @nombre_receptor, @puesto_receptor,
-                        @observaciones, @firma_base64, FALSE
+                        @observaciones, @firma_base64, @fecha_entrega, FALSE
                     )
                     RETURNING id_acta;", conexion, transaccion))
                 {
@@ -183,17 +215,22 @@ namespace LuxmanErp.Services
                     cmdInsert.Parameters.AddWithValue("nombre_receptor", receptorLimpio);
                     cmdInsert.Parameters.AddWithValue("puesto_receptor", (object?)puestoLimpio ?? DBNull.Value);
                     cmdInsert.Parameters.AddWithValue("observaciones", (object?)observacionesLimpias ?? DBNull.Value);
-                    cmdInsert.Parameters.AddWithValue("firma_base64", datos.FirmaBase64.Trim());
+                    cmdInsert.Parameters.AddWithValue("firma_base64", firmaLimpia);
+                    cmdInsert.Parameters.AddWithValue("fecha_entrega", ahora);
 
                     idActaCreada = (int)cmdInsert.ExecuteScalar()!;
                 }
 
-                // actualiza automaticamente el proyecto vinculado a la etapa final 'Entregado'
+                // actualiza automaticamente acta_entrega_generada, fecha_acta_entrega, nombre_receptor_acta y avanza a Entregado
                 using (var cmdActualizarProy = new NpgsqlCommand(@"
                     UPDATE proyectos_venta
-                    SET etapa_fabricacion = 'Entregado'
+                    SET acta_entrega_generada = TRUE,
+                        fecha_acta_entrega = NOW(),
+                        nombre_receptor_acta = @nombre_receptor,
+                        etapa_fabricacion = 'Entregado'
                     WHERE id_proyecto = @id_proyecto;", conexion, transaccion))
                 {
+                    cmdActualizarProy.Parameters.AddWithValue("nombre_receptor", receptorLimpio);
                     cmdActualizarProy.Parameters.AddWithValue("id_proyecto", datos.IdProyecto);
                     cmdActualizarProy.ExecuteNonQuery();
                 }
@@ -211,8 +248,16 @@ namespace LuxmanErp.Services
             if (numFolioActa <= 0) numFolioActa = idActa;
             DateTime fechaEntrega = lector.IsDBNull(11) ? DateTime.Now : lector.GetDateTime(11);
 
+            string? codigoExactoProy = lector.FieldCount > 13 && !lector.IsDBNull(13)
+                ? lector.GetString(13).Trim()
+                : null;
+
             string? folioProy = null;
-            if (!lector.IsDBNull(3))
+            if (!string.IsNullOrWhiteSpace(codigoExactoProy))
+            {
+                folioProy = codigoExactoProy.ToUpperInvariant();
+            }
+            else if (!lector.IsDBNull(3))
             {
                 int numProy = lector.GetInt32(3);
                 DateTime fechaProy = lector.IsDBNull(4) ? fechaEntrega : lector.GetDateTime(4);

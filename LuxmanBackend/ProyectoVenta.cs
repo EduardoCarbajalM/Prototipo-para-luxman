@@ -87,6 +87,15 @@ namespace LuxmanErp.Models
         [JsonPropertyName("etapa_fabricacion")]
         public string EtapaFabricacion { get; set; } = "Cotizado";
 
+        [JsonPropertyName("acta_entrega_generada")]
+        public bool ActaEntregaGenerada { get; set; }
+
+        [JsonPropertyName("fecha_acta_entrega")]
+        public DateTimeOffset? FechaActaEntrega { get; set; }
+
+        [JsonPropertyName("nombre_receptor_acta")]
+        public string? NombreReceptorActa { get; set; }
+
         [JsonPropertyName("fecha_compromiso_entrega")]
         public string? FechaCompromisoEntrega { get; set; }
 

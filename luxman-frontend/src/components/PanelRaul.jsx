@@ -1775,16 +1775,17 @@ function PanelRaul({ alCerrarSesion }) {
   // Pestaña activa por defecto al iniciar sesión: Dashboard Ejecutivo ('dashboard')
   const [submoduloActual, setSubmoduloActual] = useState('dashboard');
   const [borradorProyecto, setBorradorProyecto] = useState(null);
+  const [idProyectoParaActa, setIdProyectoParaActa] = useState(null);
   const [menuAbierto, setMenuAbierto] = useState(false);
 
   const opcionesMenu = [
     { id: 'dashboard', texto: 'Dashboard Ejecutivo' },
     { id: 'cotizador', texto: 'Calculadora Técnica' },
-    { id: 'memebretes', texto: 'Generador de Membretes' },
     { id: 'solicitudes', texto: 'Solicitudes Clientes' },
+    { id: 'memebretes', texto: 'Generador de Membretes' },
     { id: 'ventas', texto: 'Ventas y Proyectos' },
-    { id: 'crm', texto: 'Directorio de Clientes' },
     { id: 'acta', texto: 'Acta de Entrega Logística' },
+    { id: 'crm', texto: 'Directorio de Clientes' },
   ];
 
   const moduloActivoObj =
@@ -1908,11 +1909,19 @@ function PanelRaul({ alCerrarSesion }) {
             <VentasProyectos
               borradorInicial={borradorProyecto}
               alConsumirBorrador={() => setBorradorProyecto(null)}
+              alIrAActaEntrega={(idProyecto) => {
+                setIdProyectoParaActa(idProyecto);
+                cambiarSubmodulo('acta');
+              }}
             />
           )}
           {submoduloActual === 'crm' && <DirectorioClientes />}
           {submoduloActual === 'acta' && (
-            <ActaEntregaLogistica alIrAVentas={() => cambiarSubmodulo('ventas')} />
+            <ActaEntregaLogistica
+              idProyectoPreseleccionado={idProyectoParaActa}
+              alConsumirPreseleccion={() => setIdProyectoParaActa(null)}
+              alIrAVentas={() => cambiarSubmodulo('ventas')}
+            />
           )}
         </motion.div>
       </main>

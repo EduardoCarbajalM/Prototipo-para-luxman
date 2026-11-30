@@ -117,6 +117,9 @@ CREATE TABLE proyectos_venta (
     fecha_facturacion         TIMESTAMP,
     estado_venta              VARCHAR(20) NOT NULL DEFAULT 'COTIZADO' CHECK (estado_venta IN ('COTIZADO', 'APROBADO', 'RECHAZADO')),
     etapa_fabricacion         VARCHAR(80) NOT NULL DEFAULT 'Cotizado',
+    acta_entrega_generada     BOOLEAN NOT NULL DEFAULT FALSE,
+    fecha_acta_entrega        TIMESTAMPTZ,
+    nombre_receptor_acta      VARCHAR(150),
     fecha_compromiso_entrega  DATE,
     fecha_creacion            TIMESTAMP DEFAULT NOW(),
     fecha_cierre              TIMESTAMP,
@@ -244,6 +247,17 @@ INSERT INTO actas_entrega (
     (14, 33, 'Ing. Mauricio Téllez', 'Gerente de Planta', 'Tanque enchaquetado pasteurizador entregado con pruebas de presión en chaqueta aprobadas.', '', '2026-08-21 13:30:00', FALSE),
     (15, 34, 'Ing. Gabriela Morales', 'Jefa de Validación Sanitaria', 'Reactor sanitario AISI 316L entregado con dossier de pulido sanitario y certificados de colada.', '', '2026-10-02 13:30:00', FALSE),
     (16, 35, 'Ing. Arturo Peñaloza', 'Superintendente de Ingeniería', 'Reactor de resinas 316L entregado en planta y recibido de entera conformidad.', '', '2026-11-13 13:30:00', FALSE);
+
+UPDATE proyectos_venta pv
+SET acta_entrega_generada = TRUE,
+    fecha_acta_entrega = ae.fecha_entrega,
+    nombre_receptor_acta = ae.nombre_receptor
+FROM actas_entrega ae
+WHERE ae.id_proyecto = pv.id_proyecto;
+
+UPDATE proyectos_venta
+SET acta_entrega_generada = TRUE
+WHERE etapa_fabricacion = 'Entregado' AND NOT acta_entrega_generada;
 
 -- =====================================================================
 -- 7. TABLAS ADMINISTRATIVAS (/admin — EQUIPO LINUXEROS)
