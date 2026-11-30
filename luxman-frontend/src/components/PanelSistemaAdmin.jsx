@@ -14,6 +14,10 @@ import {
   Database,
   Mail,
   Lock,
+  FileCheck2,
+  RotateCcw,
+  Eye,
+  FileDown,
 } from 'lucide-react';
 import { URL_BASE, obtenerTokenSistemaAdmin } from '../api';
 import './PanelSistemaAdmin.css';
@@ -73,6 +77,12 @@ function etiquetaAccionBitacora(accion) {
       return { texto: 'Cotización enviada', clase: 'text-bg-primary' };
     case 'ACTA_ENTREGA':
       return { texto: 'Acta de entrega', clase: 'text-bg-success' };
+    case 'PAPELERA_ACTA':
+      return { texto: 'Acta en papelera', clase: 'text-bg-warning' };
+    case 'RESTAURACION_ACTA':
+      return { texto: 'Acta restaurada', clase: 'text-bg-info' };
+    case 'ELIMINACION_ACTA':
+      return { texto: 'Acta eliminada', clase: 'text-bg-danger' };
     case 'RECHAZO_SOLICITUD':
       return { texto: 'Solicitud rechazada', clase: 'text-bg-secondary' };
     case 'DESCARGA_RESPALDO':
@@ -766,6 +776,7 @@ const FILTROS_BITACORA = [
   { clave: 'CAMBIO_PIN', etiqueta: 'Cambio de PIN' },
   { clave: 'CATALOGO', etiqueta: 'Catálogo de imágenes' },
   { clave: 'SOLICITUDES', etiqueta: 'Aprobación / Rechazo' },
+  { clave: 'ACTAS', etiqueta: 'Actas de entrega' },
   { clave: 'DESCARGA_RESPALDO', etiqueta: 'Respaldos' },
 ];
 
@@ -1118,6 +1129,495 @@ function ModuloEstadoYRespaldo({ alSesionExpirada }) {
 }
 
 // ============================================================================
+// MÓDULO 5: ACTAS DE ENTREGA LOGÍSTICA (PAPELERA Y BORRADO EXCLUSIVO DE ADMIN)
+// ============================================================================
+function ModuloActasEntregaAdmin({ alSesionExpirada }) {
+  const [pestana, setPestana] = useState('activas'); // 'activas' | 'papelera'
+  const [actasActivas, setActasActivas] = useState([]);
+  const [actasPapelera, setActasPapelera] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [procesandoId, setProcesandoId] = useState(null);
+  const [descargandoPdfId, setDescargandoPdfId] = useState(null);
+  const [aviso, setAviso] = useState('');
+  const [error, setError] = useState('');
+
+  // Modal de confirmación para eliminación física definitiva
+  const [actaAEliminarDefinitivo, setActaAEliminarDefinitivo] = useState(null);
+  const [eliminandoDefinitivo, setEliminandoDefinitivo] = useState(false);
+
+  const cargarActas = useCallback(async () => {
+    setCargando(true);
+    try {
+      const headers = { 'X-Admin-Token': obtenerTokenSistemaAdmin() };
+      const [resActivas, resPapelera] = await Promise.all([
+        fetch(`${URL_BASE}/api/admin/actas_entrega`, { headers }),
+        fetch(`${URL_BASE}/api/admin/actas_entrega/papelera`, { headers }),
+      ]);
+
+      if (resActivas.status === 401 || resPapelera.status === 401) {
+        alSesionExpirada();
+        return;
+      }
+
+      if (!resActivas.ok || !resPapelera.ok) {
+        throw new Error('No se pudieron consultar las actas de entrega desde PostgreSQL.');
+      }
+
+      const [datosActivas, datosPapelera] = await Promise.all([
+        resActivas.json(),
+        resPapelera.json(),
+      ]);
+
+      setActasActivas(Array.isArray(datosActivas) ? datosActivas : []);
+      setActasPapelera(Array.isArray(datosPapelera) ? datosPapelera : []);
+      setError('');
+    } catch (err) {
+      setError(err.message || 'Error al consultar las actas de entrega.');
+    } finally {
+      setCargando(false);
+    }
+  }, [alSesionExpirada]);
+
+  useEffect(() => {
+    cargarActas();
+  }, [cargarActas]);
+
+  const abrirODescargarPdf = async (acta, descargar = false) => {
+    setDescargandoPdfId(acta.id_acta);
+    setError('');
+    const pestanaNueva = !descargar ? window.open('', '_blank') : null;
+
+    try {
+      const parametro = descargar ? '?descargar=true' : '';
+      const respuesta = await fetch(
+        `${URL_BASE}/api/admin/actas_entrega/${acta.id_acta}/pdf${parametro}`,
+        {
+          headers: { 'X-Admin-Token': obtenerTokenSistemaAdmin() },
+        }
+      );
+
+      if (respuesta.status === 401) {
+        if (pestanaNueva) pestanaNueva.close();
+        alSesionExpirada();
+        return;
+      }
+
+      if (!respuesta.ok) {
+        throw new Error((await respuesta.text()) || 'No se pudo obtener el PDF del acta.');
+      }
+
+      const blob = await respuesta.blob();
+      const urlBlob = window.URL.createObjectURL(blob);
+
+      if (!descargar && pestanaNueva) {
+        pestanaNueva.location.href = urlBlob;
+      } else {
+        if (pestanaNueva) pestanaNueva.close();
+        const enlace = document.createElement('a');
+        enlace.href = urlBlob;
+        enlace.download = `Acta_Entrega_Luxman_${acta.codigo_folio}.pdf`;
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+      }
+
+      setTimeout(() => window.URL.revokeObjectURL(urlBlob), 60000);
+    } catch (err) {
+      if (pestanaNueva) pestanaNueva.close();
+      setError(err.message || 'Error al generar o descargar el PDF del acta.');
+    } finally {
+      setDescargandoPdfId(null);
+    }
+  };
+
+  const enviarAPapelera = async (acta) => {
+    setProcesandoId(acta.id_acta);
+    setAviso('');
+    setError('');
+    try {
+      const respuesta = await fetch(
+        `${URL_BASE}/api/admin/actas_entrega/${acta.id_acta}/papelera`,
+        {
+          method: 'PATCH',
+          headers: { 'X-Admin-Token': obtenerTokenSistemaAdmin() },
+        }
+      );
+
+      if (respuesta.status === 401) {
+        alSesionExpirada();
+        return;
+      }
+
+      if (!respuesta.ok) {
+        throw new Error((await respuesta.text()) || 'No se pudo enviar el acta a la papelera.');
+      }
+
+      const actualizada = await respuesta.json();
+      setActasActivas((prev) => prev.filter((a) => a.id_acta !== acta.id_acta));
+      setActasPapelera((prev) => [actualizada, ...prev]);
+      setAviso(`Acta ${acta.codigo_folio} enviada a la Papelera de Reciclaje.`);
+    } catch (err) {
+      setError(err.message || 'Error al mover el acta a la papelera.');
+    } finally {
+      setProcesandoId(null);
+    }
+  };
+
+  const restaurarDePapelera = async (acta) => {
+    setProcesandoId(acta.id_acta);
+    setAviso('');
+    setError('');
+    try {
+      const respuesta = await fetch(
+        `${URL_BASE}/api/admin/actas_entrega/${acta.id_acta}/restaurar`,
+        {
+          method: 'PATCH',
+          headers: { 'X-Admin-Token': obtenerTokenSistemaAdmin() },
+        }
+      );
+
+      if (respuesta.status === 401) {
+        alSesionExpirada();
+        return;
+      }
+
+      if (!respuesta.ok) {
+        throw new Error((await respuesta.text()) || 'No se pudo restaurar el acta.');
+      }
+
+      const restaurada = await respuesta.json();
+      setActasPapelera((prev) => prev.filter((a) => a.id_acta !== acta.id_acta));
+      setActasActivas((prev) => [restaurada, ...prev]);
+      setAviso(`Acta ${restaurada.codigo_folio} restaurada exitosamente a Actas Activas.`);
+    } catch (err) {
+      setError(err.message || 'Error al restaurar el acta.');
+    } finally {
+      setProcesandoId(null);
+    }
+  };
+
+  const confirmarEliminacionDefinitiva = async () => {
+    if (!actaAEliminarDefinitivo) return;
+    setEliminandoDefinitivo(true);
+    setAviso('');
+    setError('');
+
+    try {
+      const respuesta = await fetch(
+        `${URL_BASE}/api/admin/actas_entrega/${actaAEliminarDefinitivo.id_acta}`,
+        {
+          method: 'DELETE',
+          headers: { 'X-Admin-Token': obtenerTokenSistemaAdmin() },
+        }
+      );
+
+      if (respuesta.status === 401) {
+        alSesionExpirada();
+        return;
+      }
+
+      if (!respuesta.ok) {
+        throw new Error(
+          (await respuesta.text()) || 'No se pudo eliminar definitivamente el acta.'
+        );
+      }
+
+      const folioEliminado = actaAEliminarDefinitivo.codigo_folio;
+      const idEliminado = actaAEliminarDefinitivo.id_acta;
+      setActasPapelera((prev) => prev.filter((a) => a.id_acta !== idEliminado));
+      setActaAEliminarDefinitivo(null);
+      setAviso(`Acta ${folioEliminado} eliminada definitivamente de la base de datos.`);
+    } catch (err) {
+      setError(err.message || 'Error al eliminar definitivamente el acta.');
+    } finally {
+      setEliminandoDefinitivo(false);
+    }
+  };
+
+  const listaActual = pestana === 'activas' ? actasActivas : actasPapelera;
+
+  return (
+    <div className="p-3 p-md-4">
+      <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+          <h3 className="fw-bold mb-1 d-flex align-items-center gap-2">
+            <FileCheck2 size={24} className="text-primary" />
+            <span>Actas de Entrega Logística</span>
+          </h3>
+          <p className="text-secondary small mb-0">
+            Control administrativo exclusivo para enviar a papelera, restaurar o eliminar
+            definitivamente actas de entrega registradas.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={cargarActas}
+          disabled={cargando}
+          className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1"
+        >
+          <RefreshCw size={14} />
+          <span>Actualizar</span>
+        </button>
+      </div>
+
+      {/* Pestañas: Actas Activas y Papelera de Reciclaje */}
+      <div className="d-flex flex-wrap gap-2 mb-3">
+        <button
+          type="button"
+          onClick={() => setPestana('activas')}
+          className={`btn btn-sm fw-semibold d-inline-flex align-items-center gap-2 ${
+            pestana === 'activas' ? 'btn-dark' : 'btn-outline-secondary bg-white'
+          }`}
+        >
+          <FileCheck2 size={15} />
+          <span>Actas Activas</span>
+          <span className="badge rounded-pill text-bg-secondary">{actasActivas.length}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPestana('papelera')}
+          className={`btn btn-sm fw-semibold d-inline-flex align-items-center gap-2 ${
+            pestana === 'papelera' ? 'btn-dark' : 'btn-outline-secondary bg-white'
+          }`}
+        >
+          <Trash2 size={15} />
+          <span>Papelera de Reciclaje</span>
+          <span className="badge rounded-pill text-bg-secondary">{actasPapelera.length}</span>
+        </button>
+      </div>
+
+      {aviso && (
+        <div className="alert alert-success py-2 small d-flex justify-content-between align-items-center">
+          <span className="d-inline-flex align-items-center gap-2">
+            <CheckCircle2 size={16} />
+            <span>{aviso}</span>
+          </span>
+          <button type="button" className="btn-close btn-sm" onClick={() => setAviso('')} />
+        </div>
+      )}
+
+      {error && (
+        <div className="alert alert-danger py-2 small d-flex justify-content-between align-items-center">
+          <span className="d-inline-flex align-items-center gap-2">
+            <AlertTriangle size={16} />
+            <span>{error}</span>
+          </span>
+          <button type="button" className="btn-close btn-sm" onClick={() => setError('')} />
+        </div>
+      )}
+
+      <div className="card border-0 shadow-sm">
+        <div className="table-responsive">
+          <table className="table table-hover align-middle mb-0 small">
+            <thead className="table-light">
+              <tr>
+                <th>Folio Proyecto / Acta</th>
+                <th>Cliente</th>
+                <th>Equipo</th>
+                <th>Nombre del Receptor</th>
+                <th>Fecha</th>
+                <th className="text-end">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cargando ? (
+                <tr>
+                  <td colSpan={6} className="text-center text-secondary py-4">
+                    Consultando actas de entrega en PostgreSQL...
+                  </td>
+                </tr>
+              ) : listaActual.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="text-center text-secondary py-4">
+                    {pestana === 'activas'
+                      ? 'No hay actas de entrega activas registradas.'
+                      : 'La Papelera de Reciclaje de actas está vacía.'}
+                  </td>
+                </tr>
+              ) : (
+                listaActual.map((acta) => {
+                  const enProceso = procesandoId === acta.id_acta;
+                  const descargandoEstePdf = descargandoPdfId === acta.id_acta;
+
+                  return (
+                    <tr key={acta.id_acta}>
+                      <td className="text-nowrap">
+                        <div className="mb-1">
+                          <span className="badge text-bg-dark font-monospace">
+                            {acta.folio_proyecto || `PROY-${acta.id_proyecto || 'S/N'}`}
+                          </span>
+                        </div>
+                        <div className="text-secondary font-monospace" style={{ fontSize: '0.75rem' }}>
+                          {acta.codigo_folio}
+                        </div>
+                      </td>
+                      <td className="fw-semibold text-dark">
+                        {acta.nombre_cliente || 'Sin cliente asignado'}
+                      </td>
+                      <td>{acta.nombre_proyecto || 'Equipo no especificado'}</td>
+                      <td>
+                        <div className="fw-semibold text-dark">{acta.nombre_receptor}</div>
+                        {acta.puesto_receptor && (
+                          <div className="text-secondary" style={{ fontSize: '0.75rem' }}>
+                            {acta.puesto_receptor}
+                          </div>
+                        )}
+                      </td>
+                      <td className="text-nowrap text-secondary">
+                        <div>{formatearFechaHora(acta.fecha_entrega)}</div>
+                        {pestana === 'papelera' && acta.fecha_eliminacion && (
+                          <div className="text-danger" style={{ fontSize: '0.73rem' }}>
+                            En papelera: {formatearFechaHora(acta.fecha_eliminacion)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="text-end text-nowrap">
+                        <div className="d-inline-flex flex-wrap justify-content-end gap-1">
+                          {pestana === 'activas' ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={descargandoEstePdf || enProceso}
+                                onClick={() => abrirODescargarPdf(acta, false)}
+                                className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1"
+                                title="Ver PDF del acta en una nueva pestaña"
+                              >
+                                <Eye size={14} />
+                                <span>Ver PDF</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={descargandoEstePdf || enProceso}
+                                onClick={() => abrirODescargarPdf(acta, true)}
+                                className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1"
+                                title="Descargar PDF del acta"
+                              >
+                                <FileDown size={14} />
+                                <span>PDF</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={enProceso}
+                                onClick={() => enviarAPapelera(acta)}
+                                className="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1"
+                              >
+                                <Trash2 size={14} />
+                                <span>{enProceso ? 'Moviendo...' : 'Enviar a Papelera'}</span>
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                disabled={descargandoEstePdf || enProceso}
+                                onClick={() => abrirODescargarPdf(acta, false)}
+                                className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1"
+                                title="Ver PDF del acta"
+                              >
+                                <Eye size={14} />
+                                <span>Ver PDF</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={enProceso}
+                                onClick={() => restaurarDePapelera(acta)}
+                                className="btn btn-outline-success btn-sm fw-semibold d-inline-flex align-items-center gap-1"
+                              >
+                                <RotateCcw size={14} />
+                                <span>{enProceso ? 'Restaurando...' : 'Restaurar'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={enProceso}
+                                onClick={() => setActaAEliminarDefinitivo(acta)}
+                                className="btn btn-danger btn-sm fw-semibold d-inline-flex align-items-center gap-1"
+                              >
+                                <Trash2 size={14} />
+                                <span>Eliminar definitivamente</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Modal de confirmación para eliminación física definitiva */}
+      {actaAEliminarDefinitivo && (
+        <div
+          className="lx-admin-modal-backdrop"
+          onClick={() => !eliminandoDefinitivo && setActaAEliminarDefinitivo(null)}
+        >
+          <div
+            className="card shadow-lg border-0 w-100"
+            style={{ maxWidth: '460px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+              <span className="fw-bold">Confirmar eliminación definitiva</span>
+              <button
+                type="button"
+                className="btn-close btn-close-white"
+                disabled={eliminandoDefinitivo}
+                onClick={() => setActaAEliminarDefinitivo(null)}
+              />
+            </div>
+            <div className="card-body p-4">
+              <p className="mb-2 text-dark fw-semibold">
+                ¿Deseas eliminar de forma permanente el acta{' '}
+                <span className="font-monospace">{actaAEliminarDefinitivo.codigo_folio}</span>?
+              </p>
+              <div className="p-2 px-3 rounded bg-light border small text-secondary mb-3">
+                <div>
+                  <strong>Proyecto:</strong>{' '}
+                  {actaAEliminarDefinitivo.folio_proyecto || '—'} —{' '}
+                  {actaAEliminarDefinitivo.nombre_proyecto || '—'}
+                </div>
+                <div>
+                  <strong>Cliente:</strong> {actaAEliminarDefinitivo.nombre_cliente || '—'}
+                </div>
+                <div>
+                  <strong>Receptor:</strong> {actaAEliminarDefinitivo.nombre_receptor}
+                </div>
+              </div>
+              <p className="text-danger small mb-0">
+                Esta acción ejecuta un borrado físico en PostgreSQL y no se puede deshacer.
+              </p>
+            </div>
+            <div className="card-footer bg-light d-flex justify-content-end gap-2">
+              <button
+                type="button"
+                disabled={eliminandoDefinitivo}
+                onClick={() => setActaAEliminarDefinitivo(null)}
+                className="btn btn-outline-secondary btn-sm"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={eliminandoDefinitivo}
+                onClick={confirmarEliminacionDefinitiva}
+                className="btn btn-danger btn-sm fw-semibold"
+              >
+                {eliminandoDefinitivo ? 'Eliminando...' : 'Eliminar definitivamente'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
 // CONTENEDOR PRINCIPAL DEL PANEL DE ADMINISTRADOR (/admin — EQUIPO LINUXEROS)
 // ============================================================================
 function PanelSistemaAdmin({ alCerrarSesion }) {
@@ -1129,6 +1629,7 @@ function PanelSistemaAdmin({ alCerrarSesion }) {
     { id: 'seguridad', texto: 'Seguridad y Accesos' },
     { id: 'bitacora', texto: 'Bitácora de Auditoría' },
     { id: 'sistema', texto: 'Estado del Sistema y Respaldo' },
+    { id: 'actas', texto: 'Actas de Entrega Logística' },
   ];
 
   const moduloActivoObj =
@@ -1250,6 +1751,9 @@ function PanelSistemaAdmin({ alCerrarSesion }) {
           )}
           {moduloActual === 'sistema' && (
             <ModuloEstadoYRespaldo alSesionExpirada={alCerrarSesion} />
+          )}
+          {moduloActual === 'actas' && (
+            <ModuloActasEntregaAdmin alSesionExpirada={alCerrarSesion} />
           )}
         </motion.div>
       </main>

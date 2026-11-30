@@ -67,6 +67,12 @@ namespace LuxmanErp.Models
 
         [JsonPropertyName("id_documento_actual")]
         public string? IdDocumentoActual { get; set; }
+
+        [JsonPropertyName("nombre_cliente")]
+        public string? NombreCliente { get; set; }
+
+        [JsonPropertyName("atencion")]
+        public string? Atencion { get; set; }
     }
 
     // Respuesta estandarizada cuando se genera o corrige un PDF con membrete

@@ -44,6 +44,12 @@ namespace LuxmanErp.Models
 
         [JsonPropertyName("eliminado")]
         public bool Eliminado { get; set; }
+
+        [JsonPropertyName("eliminada")]
+        public bool Eliminada { get; set; }
+
+        [JsonPropertyName("fecha_eliminacion")]
+        public DateTimeOffset? FechaEliminacion { get; set; }
     }
 
     // datos que envia el formulario de Acta de Entrega Logistica con firma digital

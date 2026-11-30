@@ -19,9 +19,23 @@ import {
   Trash2,
   RotateCcw,
   AlertTriangle,
+  UserPlus,
+  X,
 } from 'lucide-react';
 import './ChatMemebretes.css';
 import { URL_BASE } from '../api';
+
+const OPCION_NUEVO_CLIENTE = '__NUEVO_CLIENTE__';
+const SECTORES_DIRECTORIO = [
+  'Agroalimentaria',
+  'Farmacéutica',
+  'Cosmética',
+  'Química',
+  'Tratamiento de Aguas',
+  'Otro',
+];
+const REGEX_INSTRUCCION_CORRECCION =
+  /^\s*(?:por favor[,\s]+)?(?:corrig[eé]|corregir|cambia|modifica|actualiza)\s+/i;
 
 const ZOOM_MINIMO = 0.5;
 const ZOOM_MAXIMO = 2.5;
@@ -148,9 +162,47 @@ function VistaChat() {
   const [textoEntrada, setTextoEntrada] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [idDocumentoActivo, setIdDocumentoActivo] = useState(null);
+
+  // Destinatario conectado en vivo al Directorio de Clientes (/api/clientes) y campo Atención
+  const [clientes, setClientes] = useState([]);
+  const [cargandoClientes, setCargandoClientes] = useState(true);
+  const [clienteSeleccionado, setClienteSeleccionado] = useState('');
+  const [atencion, setAtencion] = useState('');
+  const [avisoDestinatario, setAvisoDestinatario] = useState('');
+
+  // Mini-modal rápido para + Agregar nuevo cliente
+  const [mostrarModalCliente, setMostrarModalCliente] = useState(false);
+  const [guardandoCliente, setGuardandoCliente] = useState(false);
+  const [errorModalCliente, setErrorModalCliente] = useState('');
+  const [formNuevoCliente, setFormNuevoCliente] = useState({
+    nombre_cliente: '',
+    sector: 'Agroalimentaria',
+    correo: '',
+    telefono: '',
+  });
+
   const contadorMensajes = useRef(0);
   const refFinalChat = useRef(null);
   const refCajaTexto = useRef(null);
+  const refSelectorCliente = useRef(null);
+
+  const cargarClientesDirectorio = useCallback(async () => {
+    setCargandoClientes(true);
+    try {
+      const respuesta = await fetch(`${URL_BASE}/api/clientes`);
+      if (!respuesta.ok) return;
+      const datos = await respuesta.json();
+      setClientes(Array.isArray(datos) ? datos : []);
+    } catch {
+      // silencioso si aún carga el backend
+    } finally {
+      setCargandoClientes(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarClientesDirectorio();
+  }, [cargarClientesDirectorio]);
 
   useEffect(() => {
     refFinalChat.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -163,12 +215,89 @@ function VistaChat() {
     caja.style.height = `${Math.min(caja.scrollHeight, 160)}px`;
   }, [textoEntrada]);
 
+  const abrirModalNuevoCliente = () => {
+    setFormNuevoCliente({
+      nombre_cliente: '',
+      sector: 'Agroalimentaria',
+      correo: '',
+      telefono: '',
+    });
+    setErrorModalCliente('');
+    setMostrarModalCliente(true);
+  };
+
+  const manejarCambioSelectorCliente = (evento) => {
+    const valor = evento.target.value;
+    if (valor === OPCION_NUEVO_CLIENTE) {
+      abrirModalNuevoCliente();
+      return;
+    }
+    setClienteSeleccionado(valor);
+    setAvisoDestinatario('');
+  };
+
+  const guardarNuevoClienteRapido = async (evento) => {
+    evento.preventDefault();
+    const nombreLimpio = formNuevoCliente.nombre_cliente.trim();
+    if (!nombreLimpio) {
+      setErrorModalCliente('Ingresa el nombre o razón social del cliente.');
+      return;
+    }
+
+    setGuardandoCliente(true);
+    setErrorModalCliente('');
+
+    try {
+      const respuesta = await fetch(`${URL_BASE}/api/clientes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nombre_cliente: nombreLimpio,
+          sector: formNuevoCliente.sector,
+          correo: formNuevoCliente.correo.trim() || null,
+          telefono: formNuevoCliente.telefono.trim() || null,
+        }),
+      });
+
+      if (!respuesta.ok) {
+        throw new Error(await extraerMensajeError(respuesta));
+      }
+
+      const creado = await respuesta.json();
+      setClientes((prev) => {
+        const sinDuplicado = prev.filter((c) => c.id_cliente !== creado.id_cliente);
+        return [...sinDuplicado, creado].sort((a, b) =>
+          (a.nombre_cliente || '').localeCompare(b.nombre_cliente || '', 'es')
+        );
+      });
+      setClienteSeleccionado(creado.nombre_cliente);
+      setAvisoDestinatario('');
+      setMostrarModalCliente(false);
+    } catch (err) {
+      setErrorModalCliente(err.message || 'No se pudo registrar el cliente.');
+    } finally {
+      setGuardandoCliente(false);
+    }
+  };
+
   const generarIdMensaje = () => `m-${++contadorMensajes.current}`;
 
   const enviarMensaje = useCallback(async () => {
     const textoLimpio = textoEntrada.trim();
     if (!textoLimpio || enviando) return;
 
+    const esCorreccionSobreActivo =
+      Boolean(idDocumentoActivo) && REGEX_INSTRUCCION_CORRECCION.test(textoLimpio);
+
+    if (!esCorreccionSobreActivo && !clienteSeleccionado.trim()) {
+      setAvisoDestinatario(
+        'Selecciona el cliente en el campo "Para" (o elige "+ Agregar nuevo cliente") antes de generar el PDF.'
+      );
+      refSelectorCliente.current?.focus();
+      return;
+    }
+
+    setAvisoDestinatario('');
     const idTemporal = generarIdMensaje();
     setTextoEntrada('');
     setEnviando(true);
@@ -187,7 +316,12 @@ function VistaChat() {
       const respuesta = await fetch(`${URL_BASE}/api/memebretes/procesar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mensaje: textoLimpio, id_documento_actual: idDocumentoActivo }),
+        body: JSON.stringify({
+          mensaje: textoLimpio,
+          id_documento_actual: idDocumentoActivo,
+          nombre_cliente: clienteSeleccionado.trim() || null,
+          atencion: atencion.trim(),
+        }),
       });
       if (!respuesta.ok) throw new Error(await extraerMensajeError(respuesta));
 
@@ -204,7 +338,7 @@ function VistaChat() {
     } finally {
       setEnviando(false);
     }
-  }, [textoEntrada, enviando, idDocumentoActivo]);
+  }, [textoEntrada, enviando, idDocumentoActivo, clienteSeleccionado, atencion]);
 
   const manejarTeclaEnter = (evento) => {
     if (evento.key === 'Enter' && !evento.shiftKey) {
@@ -215,6 +349,200 @@ function VistaChat() {
 
   return (
     <>
+      {/* Encabezado de destinatario del membrete: Para (Directorio de Clientes) y Atención */}
+      <div className="mb-destinatario-barra">
+        <div className="mb-destinatario-grid">
+          <div className="mb-campo-destinatario">
+            <label htmlFor="mb-select-para" className="mb-destinatario-label">
+              Para <span className="mb-requerido">*</span>
+            </label>
+            <div className="mb-para-controles">
+              <select
+                id="mb-select-para"
+                ref={refSelectorCliente}
+                className="mb-destinatario-select"
+                value={clienteSeleccionado}
+                onChange={manejarCambioSelectorCliente}
+                disabled={enviando}
+              >
+                <option value="">
+                  {cargandoClientes
+                    ? 'Cargando directorio de clientes...'
+                    : '— Selecciona un cliente del directorio —'}
+                </option>
+                {clientes.map((cl) => (
+                  <option key={cl.id_cliente} value={cl.nombre_cliente}>
+                    {cl.nombre_cliente}
+                  </option>
+                ))}
+                <option value={OPCION_NUEVO_CLIENTE}>+ Agregar nuevo cliente</option>
+              </select>
+              <button
+                type="button"
+                className="mb-btn-nuevo-cliente"
+                onClick={abrirModalNuevoCliente}
+                disabled={enviando}
+                title="Agregar nuevo cliente al Directorio de Clientes"
+              >
+                <UserPlus size={15} strokeWidth={2} />
+                <span>+ Agregar nuevo cliente</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="mb-campo-destinatario">
+            <label htmlFor="mb-input-atencion" className="mb-destinatario-label">
+              Atención
+            </label>
+            <input
+              id="mb-input-atencion"
+              type="text"
+              className="mb-destinatario-input"
+              maxLength={150}
+              value={atencion}
+              onChange={(evento) => setAtencion(evento.target.value)}
+              placeholder="Ej. Ing. Minerva Hernández"
+              disabled={enviando}
+            />
+          </div>
+        </div>
+
+        {avisoDestinatario && (
+          <div className="mb-destinatario-alerta">
+            <AlertCircle size={15} strokeWidth={2} />
+            <span>{avisoDestinatario}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Mini-modal rápido para dar de alta un nuevo cliente en PostgreSQL */}
+      {mostrarModalCliente && (
+        <div
+          className="mb-modal-backdrop"
+          onClick={() => !guardandoCliente && setMostrarModalCliente(false)}
+        >
+          <div className="mb-modal-tarjeta" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-modal-cabecera">
+              <div className="mb-modal-titulo">
+                <UserPlus size={18} strokeWidth={2.2} />
+                <span>Agregar nuevo cliente</span>
+              </div>
+              <button
+                type="button"
+                className="mb-modal-cerrar"
+                disabled={guardandoCliente}
+                onClick={() => setMostrarModalCliente(false)}
+                aria-label="Cerrar"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={guardarNuevoClienteRapido} className="mb-modal-cuerpo">
+              <div className="mb-modal-grupo">
+                <label className="mb-destinatario-label">
+                  Nombre o Razón Social <span className="mb-requerido">*</span>
+                </label>
+                <input
+                  type="text"
+                  className="mb-destinatario-input"
+                  maxLength={150}
+                  autoFocus
+                  required
+                  placeholder="Ej. Cosméticos Naturales SA de CV"
+                  value={formNuevoCliente.nombre_cliente}
+                  onChange={(e) =>
+                    setFormNuevoCliente((prev) => ({ ...prev, nombre_cliente: e.target.value }))
+                  }
+                />
+              </div>
+
+              <div className="mb-modal-grupo">
+                <label className="mb-destinatario-label">Sector industrial</label>
+                <select
+                  className="mb-destinatario-select"
+                  value={formNuevoCliente.sector}
+                  onChange={(e) =>
+                    setFormNuevoCliente((prev) => ({ ...prev, sector: e.target.value }))
+                  }
+                >
+                  {SECTORES_DIRECTORIO.map((sec) => (
+                    <option key={sec} value={sec}>
+                      {sec}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="mb-modal-fila-doble">
+                <div className="mb-modal-grupo">
+                  <label className="mb-destinatario-label">Teléfono (opcional)</label>
+                  <input
+                    type="text"
+                    className="mb-destinatario-input"
+                    maxLength={30}
+                    placeholder="Ej. 55 1234 5678"
+                    value={formNuevoCliente.telefono}
+                    onChange={(e) =>
+                      setFormNuevoCliente((prev) => ({ ...prev, telefono: e.target.value }))
+                    }
+                  />
+                </div>
+
+                <div className="mb-modal-grupo">
+                  <label className="mb-destinatario-label">Correo (opcional)</label>
+                  <input
+                    type="email"
+                    className="mb-destinatario-input"
+                    maxLength={150}
+                    placeholder="compras@empresa.com"
+                    value={formNuevoCliente.correo}
+                    onChange={(e) =>
+                      setFormNuevoCliente((prev) => ({ ...prev, correo: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
+
+              {errorModalCliente && (
+                <div className="mb-destinatario-alerta">
+                  <AlertCircle size={15} strokeWidth={2} />
+                  <span>{errorModalCliente}</span>
+                </div>
+              )}
+
+              <div className="mb-modal-acciones">
+                <button
+                  type="button"
+                  className="mb-btn-accion-historial"
+                  disabled={guardandoCliente}
+                  onClick={() => setMostrarModalCliente(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="mb-descargar"
+                  disabled={guardandoCliente}
+                >
+                  {guardandoCliente ? (
+                    <>
+                      <Loader2 size={15} className="mb-spinner" />
+                      <span>Guardando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 size={15} />
+                      <span>Guardar y seleccionar</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <div className="mb-mensajes" id="chat-mensajes">
         {listaMensajes.map((mensaje) => (
           <div key={mensaje.id} className={`mb-fila mb-fila-${mensaje.rol}`}>
@@ -598,8 +926,7 @@ export default function ChatMemebretes() {
             <Building2 size={20} strokeWidth={2.2} />
           </div>
           <div>
-            <h1>Luxman · Cotizaciones</h1>
-            <small>Ing. Raúl Romero Juárez · Sistema de Membretes Ejecutivos</small>
+            <h1>Generador de Membretes</h1>
           </div>
         </div>
         <nav className="mb-nav" aria-label="Navegación de membretes">

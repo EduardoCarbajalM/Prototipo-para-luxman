@@ -14,10 +14,10 @@ namespace LuxmanErp.Services
         public record Correccion(bool Aplicada, string TextoNuevo, string Mensaje);
 
         private static readonly Regex ExpresionAtencion =
-            new(@"^\s*(atenci[oó]n|attn?\.?)\s*:", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            new(@"^\s*(atenci[oó]n|attn?\.?)\s*:\s*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex ExpresionPrefijoCliente =
-            new(@"^\s*(cliente|empresa|raz[oó]n social)\s*:\s*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            new(@"^\s*(?:para\s*:?\s+|(?:cliente|empresa|raz[oó]n social)\s*:\s*)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex ExpresionNoEsNombre =
             new(@"^\s*([-•*·]|\d|\$)", RegexOptions.Compiled);
@@ -62,6 +62,99 @@ namespace LuxmanErp.Services
                 lineas.RemoveAt(lineas.Count - 1);
 
             return new Resultado(nombreCliente, encabezado, lineas);
+        }
+
+        public static string ExtraerValorAtencion(string linea)
+        {
+            if (string.IsNullOrWhiteSpace(linea)) return "";
+            return ExpresionAtencion.Replace(linea.Trim(), "").Trim();
+        }
+
+        // integra los campos estructurados Para (cliente) y Atencion con el cuerpo redactado sin duplicar encabezados
+        public static string ComponerTextoCanonico(string mensajeCuerpo, string? nombreClienteExplicito, string? atencionExplicita)
+        {
+            string clienteLimpio = ExpresionPrefijoCliente.Replace((nombreClienteExplicito ?? "").Trim(), "").Trim();
+            string atencionLimpia = ExtraerValorAtencion(atencionExplicita ?? "");
+
+            if (string.IsNullOrWhiteSpace(clienteLimpio) && string.IsNullOrWhiteSpace(atencionLimpia))
+                return mensajeCuerpo ?? "";
+
+            var lineas = (mensajeCuerpo ?? "")
+                .Replace("\r\n", "\n").Replace('\r', '\n')
+                .Split('\n')
+                .Select(l => l.TrimEnd())
+                .ToList();
+
+            while (lineas.Count > 0 && string.IsNullOrWhiteSpace(lineas[0]))
+                lineas.RemoveAt(0);
+
+            if (!string.IsNullOrWhiteSpace(clienteLimpio))
+            {
+                if (lineas.Count > 0)
+                {
+                    string primera = lineas[0].Trim();
+                    string primeraSinPrefijo = ExpresionPrefijoCliente.Replace(primera, "").Trim();
+                    bool tienePrefijoDestinatario = ExpresionPrefijoCliente.IsMatch(primera);
+                    bool coincideCliente = string.Equals(
+                        QuitarAcentos(primeraSinPrefijo),
+                        QuitarAcentos(clienteLimpio),
+                        StringComparison.Ordinal);
+
+                    if (tienePrefijoDestinatario || coincideCliente)
+                        lineas.RemoveAt(0);
+                }
+            }
+            else if (lineas.Count > 0 && !ExpresionNoEsNombre.IsMatch(lineas[0]) && !ExpresionAtencion.IsMatch(lineas[0]))
+            {
+                clienteLimpio = ExpresionPrefijoCliente.Replace(lineas[0].Trim(), "").Trim();
+                lineas.RemoveAt(0);
+            }
+
+            if (string.IsNullOrWhiteSpace(clienteLimpio))
+                clienteLimpio = "Cliente sin nombre";
+
+            string atencionEnTexto = "";
+            while (lineas.Count > 0 && ExpresionAtencion.IsMatch(lineas[0]))
+            {
+                if (string.IsNullOrWhiteSpace(atencionEnTexto))
+                    atencionEnTexto = ExtraerValorAtencion(lineas[0]);
+                lineas.RemoveAt(0);
+            }
+
+            string atencionFinal = !string.IsNullOrWhiteSpace(atencionLimpia) ? atencionLimpia : atencionEnTexto;
+
+            while (lineas.Count > 0 && string.IsNullOrWhiteSpace(lineas[0]))
+                lineas.RemoveAt(0);
+
+            var constructor = new StringBuilder();
+            constructor.Append("Para: ").Append(clienteLimpio).Append('\n');
+            if (!string.IsNullOrWhiteSpace(atencionFinal))
+                constructor.Append("Atención: ").Append(atencionFinal).Append('\n');
+            constructor.Append('\n');
+            constructor.Append(string.Join("\n", lineas));
+
+            return constructor.ToString();
+        }
+
+        public static string SincronizarEncabezado(string textoActual, string? nombreClienteExplicito, string? atencionExplicita)
+        {
+            var actual = Parsear(textoActual);
+            string clienteFinal = !string.IsNullOrWhiteSpace(nombreClienteExplicito)
+                ? ExpresionPrefijoCliente.Replace(nombreClienteExplicito.Trim(), "").Trim()
+                : actual.NombreCliente;
+
+            string atencionActual = actual.Encabezado.Count > 0 ? ExtraerValorAtencion(actual.Encabezado[0]) : "";
+            string atencionFinal = atencionExplicita != null
+                ? ExtraerValorAtencion(atencionExplicita)
+                : atencionActual;
+
+            var constructor = new StringBuilder();
+            constructor.Append("Para: ").Append(clienteFinal).Append('\n');
+            if (!string.IsNullOrWhiteSpace(atencionFinal))
+                constructor.Append("Atención: ").Append(atencionFinal).Append('\n');
+            constructor.Append('\n');
+            constructor.Append(string.Join("\n", actual.Cuerpo));
+            return constructor.ToString();
         }
 
         public static bool EsCorreccion(string mensaje) => ExpresionCorreccion.IsMatch(mensaje ?? "");

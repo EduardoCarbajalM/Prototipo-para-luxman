@@ -106,6 +106,10 @@ namespace LuxmanErp.Services
                 {
                     sqlWhere = "WHERE accion IN ('ENVIO_COTIZACION', 'APROBACION_SOLICITUD', 'RECHAZO_SOLICITUD')";
                 }
+                else if (filtroLimpio == "ACTAS")
+                {
+                    sqlWhere = "WHERE accion IN ('ACTA_ENTREGA', 'PAPELERA_ACTA', 'RESTAURACION_ACTA', 'ELIMINACION_ACTA')";
+                }
                 else
                 {
                     sqlWhere = "WHERE accion = @accion";

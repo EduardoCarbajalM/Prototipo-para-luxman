@@ -128,15 +128,17 @@ CREATE TABLE proyectos_venta (
 
 -- 6. tabla de actas de entrega logistica con firma digital en base64
 CREATE TABLE actas_entrega (
-    id_acta          SERIAL PRIMARY KEY,
-    numero_folio     INTEGER NOT NULL DEFAULT 1,
-    id_proyecto      INTEGER REFERENCES proyectos_venta(id_proyecto) ON DELETE SET NULL,
-    nombre_receptor  VARCHAR(150) NOT NULL,
-    puesto_receptor  VARCHAR(120),
-    observaciones    TEXT,
-    firma_base64     TEXT NOT NULL,
-    fecha_entrega    TIMESTAMP DEFAULT NOW(),
-    eliminado        BOOLEAN NOT NULL DEFAULT FALSE
+    id_acta           SERIAL PRIMARY KEY,
+    numero_folio      INTEGER NOT NULL DEFAULT 1,
+    id_proyecto       INTEGER REFERENCES proyectos_venta(id_proyecto) ON DELETE SET NULL,
+    nombre_receptor   VARCHAR(150) NOT NULL,
+    puesto_receptor   VARCHAR(120),
+    observaciones     TEXT,
+    firma_base64      TEXT NOT NULL,
+    fecha_entrega     TIMESTAMP DEFAULT NOW(),
+    eliminado         BOOLEAN NOT NULL DEFAULT FALSE,
+    eliminada         BOOLEAN NOT NULL DEFAULT FALSE,
+    fecha_eliminacion TIMESTAMPTZ
 );
 
 CREATE INDEX idx_cotizaciones_cliente ON cotizaciones(id_cliente);

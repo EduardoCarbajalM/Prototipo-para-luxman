@@ -37,15 +37,17 @@ namespace LuxmanErp.Services
 
             using var cmd = new NpgsqlCommand(@"
                 CREATE TABLE IF NOT EXISTS actas_entrega (
-                    id_acta          SERIAL PRIMARY KEY,
-                    numero_folio     INTEGER NOT NULL DEFAULT 1,
-                    id_proyecto      INTEGER REFERENCES proyectos_venta(id_proyecto) ON DELETE SET NULL,
-                    nombre_receptor  VARCHAR(150) NOT NULL,
-                    puesto_receptor  VARCHAR(120),
-                    observaciones    TEXT,
-                    firma_base64     TEXT NOT NULL,
-                    fecha_entrega    TIMESTAMP DEFAULT NOW(),
-                    eliminado        BOOLEAN NOT NULL DEFAULT FALSE
+                    id_acta           SERIAL PRIMARY KEY,
+                    numero_folio      INTEGER NOT NULL DEFAULT 1,
+                    id_proyecto       INTEGER REFERENCES proyectos_venta(id_proyecto) ON DELETE SET NULL,
+                    nombre_receptor   VARCHAR(150) NOT NULL,
+                    puesto_receptor   VARCHAR(120),
+                    observaciones     TEXT,
+                    firma_base64      TEXT NOT NULL,
+                    fecha_entrega     TIMESTAMP DEFAULT NOW(),
+                    eliminado         BOOLEAN NOT NULL DEFAULT FALSE,
+                    eliminada         BOOLEAN NOT NULL DEFAULT FALSE,
+                    fecha_eliminacion TIMESTAMPTZ
                 );
 
                 ALTER TABLE actas_entrega ADD COLUMN IF NOT EXISTS numero_folio INTEGER DEFAULT 1;
@@ -56,9 +58,14 @@ namespace LuxmanErp.Services
                 ALTER TABLE actas_entrega ADD COLUMN IF NOT EXISTS firma_base64 TEXT DEFAULT '';
                 ALTER TABLE actas_entrega ADD COLUMN IF NOT EXISTS fecha_entrega TIMESTAMP DEFAULT NOW();
                 ALTER TABLE actas_entrega ADD COLUMN IF NOT EXISTS eliminado BOOLEAN DEFAULT FALSE;
+                ALTER TABLE actas_entrega ADD COLUMN IF NOT EXISTS eliminada BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE actas_entrega ADD COLUMN IF NOT EXISTS fecha_eliminacion TIMESTAMPTZ;
 
                 UPDATE actas_entrega SET numero_folio = id_acta WHERE numero_folio IS NULL OR numero_folio <= 0;
                 UPDATE actas_entrega SET eliminado = FALSE WHERE eliminado IS NULL;
+                UPDATE actas_entrega
+                SET eliminada = COALESCE(eliminado, FALSE)
+                WHERE eliminada IS DISTINCT FROM COALESCE(eliminado, FALSE);
 
                 -- sincroniza en proyectos_venta las actas existentes y los proyectos historicos en etapa Entregado
                 UPDATE proyectos_venta pv
@@ -68,7 +75,7 @@ namespace LuxmanErp.Services
                 FROM (
                     SELECT DISTINCT ON (id_proyecto) id_proyecto, fecha_entrega, nombre_receptor
                     FROM actas_entrega
-                    WHERE NOT COALESCE(eliminado, FALSE) AND id_proyecto IS NOT NULL
+                    WHERE NOT COALESCE(eliminada, eliminado, FALSE) AND id_proyecto IS NOT NULL
                     ORDER BY id_proyecto, id_acta DESC
                 ) ae
                 WHERE pv.id_proyecto = ae.id_proyecto;
@@ -86,7 +93,7 @@ namespace LuxmanErp.Services
             using var cmd = new NpgsqlCommand(@"
                 SELECT DISTINCT numero_folio
                 FROM actas_entrega
-                WHERE NOT COALESCE(eliminado, FALSE) AND numero_folio > 0
+                WHERE NOT COALESCE(eliminada, eliminado, FALSE) AND numero_folio > 0
                 ORDER BY numero_folio ASC;", conexion, transaccion);
             using var lector = cmd.ExecuteReader();
             while (lector.Read())
@@ -103,7 +110,9 @@ namespace LuxmanErp.Services
                    COALESCE(cl.nombre_cliente, pv.razon_social_facturacion, 'Sin cliente asignado') AS nombre_cliente,
                    ae.nombre_receptor, ae.puesto_receptor, ae.observaciones,
                    ae.firma_base64, ae.fecha_entrega, ae.eliminado,
-                   pv.folio AS codigo_folio_proy
+                   pv.folio AS codigo_folio_proy,
+                   COALESCE(ae.eliminada, ae.eliminado, FALSE) AS eliminada,
+                   ae.fecha_eliminacion
             FROM actas_entrega ae
             LEFT JOIN proyectos_venta pv ON pv.id_proyecto = ae.id_proyecto
             LEFT JOIN clientes cl ON cl.id_cliente = pv.id_cliente";
@@ -117,7 +126,28 @@ namespace LuxmanErp.Services
             AsegurarTabla(conexion);
 
             using var cmd = new NpgsqlCommand(
-                SelectBase + " WHERE NOT COALESCE(ae.eliminado, FALSE) ORDER BY ae.fecha_entrega DESC, ae.id_acta DESC;",
+                SelectBase + " WHERE NOT COALESCE(ae.eliminada, ae.eliminado, FALSE) ORDER BY ae.fecha_entrega DESC, ae.id_acta DESC;",
+                conexion);
+
+            using var lector = cmd.ExecuteReader();
+            while (lector.Read())
+            {
+                lista.Add(Mapear(lector));
+            }
+
+            return lista;
+        }
+
+        public List<ActaEntrega> ListarPapelera()
+        {
+            var lista = new List<ActaEntrega>();
+
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using var cmd = new NpgsqlCommand(
+                SelectBase + " WHERE COALESCE(ae.eliminada, ae.eliminado, FALSE) = TRUE ORDER BY ae.fecha_eliminacion DESC NULLS LAST, ae.fecha_entrega DESC, ae.id_acta DESC;",
                 conexion);
 
             using var lector = cmd.ExecuteReader();
@@ -202,11 +232,11 @@ namespace LuxmanErp.Services
                 using (var cmdInsert = new NpgsqlCommand(@"
                     INSERT INTO actas_entrega (
                         numero_folio, id_proyecto, nombre_receptor, puesto_receptor,
-                        observaciones, firma_base64, fecha_entrega, eliminado
+                        observaciones, firma_base64, fecha_entrega, eliminado, eliminada, fecha_eliminacion
                     )
                     VALUES (
                         @numero_folio, @id_proyecto, @nombre_receptor, @puesto_receptor,
-                        @observaciones, @firma_base64, @fecha_entrega, FALSE
+                        @observaciones, @firma_base64, @fecha_entrega, FALSE, FALSE, NULL
                     )
                     RETURNING id_acta;", conexion, transaccion))
                 {
@@ -241,6 +271,111 @@ namespace LuxmanErp.Services
             return ObtenerPorId(idActaCreada)!;
         }
 
+        public ActaEntrega? EnviarAPapelera(int id_acta)
+        {
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            int filas;
+            using (var cmd = new NpgsqlCommand(@"
+                UPDATE actas_entrega
+                SET eliminada = TRUE,
+                    eliminado = TRUE,
+                    fecha_eliminacion = NOW()
+                WHERE id_acta = @id_acta
+                  AND NOT COALESCE(eliminada, eliminado, FALSE);", conexion))
+            {
+                cmd.Parameters.AddWithValue("id_acta", id_acta);
+                filas = cmd.ExecuteNonQuery();
+            }
+
+            return filas > 0 ? ObtenerPorId(id_acta) : null;
+        }
+
+        public ActaEntrega? RestaurarDePapelera(int id_acta)
+        {
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using (var transaccion = conexion.BeginTransaction())
+            {
+                int folioActual;
+                using (var cmdBuscar = new NpgsqlCommand(@"
+                    SELECT COALESCE(numero_folio, id_acta)
+                    FROM actas_entrega
+                    WHERE id_acta = @id_acta
+                      AND COALESCE(eliminada, eliminado, FALSE) = TRUE
+                    FOR UPDATE;", conexion, transaccion))
+                {
+                    cmdBuscar.Parameters.AddWithValue("id_acta", id_acta);
+                    object? valor = cmdBuscar.ExecuteScalar();
+                    if (valor == null)
+                        return null;
+                    folioActual = Convert.ToInt32(valor);
+                }
+
+                bool folioOcupado;
+                using (var cmdOcupado = new NpgsqlCommand(@"
+                    SELECT 1
+                    FROM actas_entrega
+                    WHERE NOT COALESCE(eliminada, eliminado, FALSE)
+                      AND numero_folio = @numero_folio
+                      AND id_acta <> @id_acta
+                    LIMIT 1;", conexion, transaccion))
+                {
+                    cmdOcupado.Parameters.AddWithValue("numero_folio", folioActual);
+                    cmdOcupado.Parameters.AddWithValue("id_acta", id_acta);
+                    folioOcupado = cmdOcupado.ExecuteScalar() != null;
+                }
+
+                int folioFinal = (folioActual <= 0 || folioOcupado)
+                    ? ObtenerMenorFolioDisponible(conexion, transaccion)
+                    : folioActual;
+
+                using (var cmdRestaurar = new NpgsqlCommand(@"
+                    UPDATE actas_entrega
+                    SET eliminada = FALSE,
+                        eliminado = FALSE,
+                        fecha_eliminacion = NULL,
+                        numero_folio = @numero_folio
+                    WHERE id_acta = @id_acta;", conexion, transaccion))
+                {
+                    cmdRestaurar.Parameters.AddWithValue("numero_folio", folioFinal);
+                    cmdRestaurar.Parameters.AddWithValue("id_acta", id_acta);
+                    cmdRestaurar.ExecuteNonQuery();
+                }
+
+                transaccion.Commit();
+            }
+
+            return ObtenerPorId(id_acta);
+        }
+
+        public ActaEntrega? EliminarDefinitivamente(int id_acta)
+        {
+            var existente = ObtenerPorId(id_acta);
+            if (existente == null)
+                return null;
+
+            if (!existente.Eliminada)
+                throw new ArgumentException("Solo se pueden eliminar definitivamente las actas que se encuentran en la papelera.");
+
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using var cmd = new NpgsqlCommand(@"
+                DELETE FROM actas_entrega
+                WHERE id_acta = @id_acta
+                  AND COALESCE(eliminada, eliminado, FALSE) = TRUE;", conexion);
+            cmd.Parameters.AddWithValue("id_acta", id_acta);
+            int filas = cmd.ExecuteNonQuery();
+
+            return filas > 0 ? existente : null;
+        }
+
         private static ActaEntrega Mapear(NpgsqlDataReader lector)
         {
             int idActa = lector.GetInt32(0);
@@ -264,6 +399,20 @@ namespace LuxmanErp.Services
                 folioProy = ProyectoVentaService.FormatearCodigoFolio(numProy, fechaProy);
             }
 
+            bool eliminada = lector.FieldCount > 14
+                ? (!lector.IsDBNull(14) && lector.GetBoolean(14))
+                : (!lector.IsDBNull(12) && lector.GetBoolean(12));
+
+            DateTimeOffset? fechaEliminacion = null;
+            if (lector.FieldCount > 15 && !lector.IsDBNull(15))
+            {
+                object valorFecha = lector.GetValue(15);
+                if (valorFecha is DateTimeOffset dto)
+                    fechaEliminacion = dto;
+                else if (valorFecha is DateTime dt)
+                    fechaEliminacion = new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc));
+            }
+
             return new ActaEntrega
             {
                 IdActa = idActa,
@@ -278,7 +427,9 @@ namespace LuxmanErp.Services
                 Observaciones = lector.IsDBNull(9) ? null : lector.GetString(9),
                 FirmaBase64 = lector.IsDBNull(10) ? "" : lector.GetString(10),
                 FechaEntrega = fechaEntrega,
-                Eliminado = !lector.IsDBNull(12) && lector.GetBoolean(12)
+                Eliminado = eliminada,
+                Eliminada = eliminada,
+                FechaEliminacion = fechaEliminacion
             };
         }
     }

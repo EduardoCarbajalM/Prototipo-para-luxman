@@ -83,20 +83,38 @@ namespace LuxmanErp.Services
                     pagina.Content().Column(columna =>
                     {
                         columna.Spacing(3);
-                        columna.Item().Text(datos.NombreCliente).Bold().FontSize(11).FontColor(ColorCampo);
+                        columna.Item().Row(fila =>
+                        {
+                            fila.ConstantItem(52).Text("Para:").Bold().FontSize(10.5f);
+                            fila.RelativeItem().Text(datos.NombreCliente).Bold().FontSize(10.5f).FontColor(ColorCampo);
+                        });
 
                         foreach (string linea in datos.Encabezado)
-                            columna.Item().Text(linea).FontSize(10).FontColor(ColorCampo);
+                        {
+                            string valorAtencion = TextoCotizacionParser.ExtraerValorAtencion(linea);
+                            if (!string.IsNullOrWhiteSpace(valorAtencion))
+                            {
+                                columna.Item().Row(fila =>
+                                {
+                                    fila.ConstantItem(52).Text("Atención:").Bold().FontSize(10);
+                                    fila.RelativeItem().Text(valorAtencion).FontSize(10).FontColor(ColorCampo);
+                                });
+                            }
+                            else
+                            {
+                                columna.Item().Text(linea).FontSize(10).FontColor(ColorCampo);
+                            }
+                        }
 
                         columna.Item().Row(fila =>
                         {
-                            fila.ConstantItem(36).Text("Folio:").FontSize(10);
+                            fila.ConstantItem(52).Text("Folio:").FontSize(10);
                             fila.RelativeItem().Text($"MEM-{Math.Max(1, numeroFolio):D5}").Bold().FontSize(10).FontColor(ColorCampo);
                         });
 
                         columna.Item().Row(fila =>
                         {
-                            fila.ConstantItem(36).Text("Fecha:").FontSize(10);
+                            fila.ConstantItem(52).Text("Fecha:").FontSize(10);
                             fila.RelativeItem().Text(fechaTexto).FontSize(10).FontColor(ColorCampo);
                         });
 

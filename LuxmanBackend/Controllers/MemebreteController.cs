@@ -58,13 +58,24 @@ namespace LuxmanErp.Controllers
                     if (docAnterior == null)
                         return NotFound("No encontré el documento a corregir.");
 
-                    var resultadoCorreccion = TextoCotizacionParser.AplicarCorreccion(docAnterior.TextoOriginal, peticion.Mensaje);
+                    string baseTexto = (!string.IsNullOrWhiteSpace(peticion.NombreCliente) || peticion.Atencion != null)
+                        ? TextoCotizacionParser.SincronizarEncabezado(docAnterior.TextoOriginal, peticion.NombreCliente, peticion.Atencion)
+                        : docAnterior.TextoOriginal;
+
+                    var resultadoCorreccion = TextoCotizacionParser.AplicarCorreccion(baseTexto, peticion.Mensaje);
                     if (!resultadoCorreccion.Aplicada)
                         return UnprocessableEntity(resultadoCorreccion.Mensaje);
 
                     textoFinal = resultadoCorreccion.TextoNuevo;
                     respuestaChat = resultadoCorreccion.Mensaje;
                     fueCorregido = true;
+                }
+                else
+                {
+                    textoFinal = TextoCotizacionParser.ComponerTextoCanonico(
+                        peticion.Mensaje,
+                        peticion.NombreCliente,
+                        peticion.Atencion);
                 }
 
                 int folioDisponible = await repositorio.ObtenerMenorFolioDisponibleAsync();
