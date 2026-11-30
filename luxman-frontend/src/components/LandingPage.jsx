@@ -381,6 +381,18 @@ function construirDetalleEspecificaciones(tipoFondo, especificaciones) {
     : base;
 }
 
+// Formatea hasta 10 dígitos numéricos al estándar mexicano XX XXXX XXXX (ej. 55 6207 9709)
+function formatearTelefonoMx(valorCrudo) {
+  let texto = String(valorCrudo || '').trim();
+  if (/^\+52[\s-]*/.test(texto)) {
+    texto = texto.replace(/^\+52[\s-]*/, '');
+  }
+  const digitos = texto.replace(/\D/g, '').slice(0, 10);
+  if (digitos.length <= 2) return digitos;
+  if (digitos.length <= 6) return `${digitos.slice(0, 2)} ${digitos.slice(2)}`;
+  return `${digitos.slice(0, 2)} ${digitos.slice(2, 6)} ${digitos.slice(6, 10)}`;
+}
+
 // Ventana conversacional con barra superior de pestañas tipo navegador y altura fija sin scroll interno
 function VentanaAsistenteBlanca({
   paso,
@@ -683,7 +695,7 @@ function VentanaAsistenteBlanca({
 
                 <div className="lx-chat-actions-end">
                   <a
-                    href={`https://wa.me/${DATOS_CONTACTO.whatsapp_numero}?text=${textoWhatsapp}`}
+                    href={`https://wa.me/${DATOS_CONTACTO.whatsapp_numero.replace(/\D/g, '')}?text=${textoWhatsapp}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="lx-btn-whatsapp"
@@ -955,16 +967,26 @@ function VentanaAsistenteBlanca({
                         <input
                           type="text"
                           inputMode="numeric"
-                          pattern="[0-9]{10}"
+                          pattern="[0-9]{2} [0-9]{4} [0-9]{4}"
                           required
-                          minLength={10}
-                          maxLength={10}
+                          minLength={12}
+                          maxLength={12}
                           placeholder="55 1234 5678"
                           className="form-control lx-field-input"
                           value={datosChat.telefono}
                           onChange={(e) => {
-                            const soloNumeros = e.target.value.replace(/\D/g, '').slice(0, 10);
-                            setDatosChat((prev) => ({ ...prev, telefono: soloNumeros }));
+                            const formateado = formatearTelefonoMx(e.target.value);
+                            setDatosChat((prev) => ({ ...prev, telefono: formateado }));
+                          }}
+                          onPaste={(e) => {
+                            const pegado = e.clipboardData?.getData('text');
+                            if (pegado) {
+                              e.preventDefault();
+                              setDatosChat((prev) => ({
+                                ...prev,
+                                telefono: formatearTelefonoMx(pegado),
+                              }));
+                            }
                           }}
                         />
                       </div>
