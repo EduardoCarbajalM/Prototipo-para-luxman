@@ -137,6 +137,8 @@ namespace LuxmanErp.Services
                 ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS correo_cotizacion_enviado BOOLEAN NOT NULL DEFAULT FALSE;
                 ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS fecha_correo_cotizacion TIMESTAMPTZ;
                 ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS id_pdf_cotizacion VARCHAR(64);
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS eliminada BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS fecha_eliminacion TIMESTAMPTZ;
                 CREATE INDEX IF NOT EXISTS idx_solicitudes_contacto_folio ON solicitudes_contacto(folio);
 
                 CREATE TABLE IF NOT EXISTS proyectos_venta (
@@ -1120,7 +1122,8 @@ namespace LuxmanErp.Services
                        COALESCE(NULLIF(TRIM(estado_solicitud), ''),
                                 CASE WHEN COALESCE(atendida, FALSE) THEN 'APROBADA' ELSE 'PENDIENTE' END) AS estado_norm
                 FROM solicitudes_contacto
-                WHERE folio IS NOT NULL
+                WHERE NOT COALESCE(eliminada, FALSE)
+                  AND folio IS NOT NULL
                   AND TRIM(folio) <> ''
                   AND (
                       (@folio_canonico <> '' AND UPPER(TRIM(folio)) = @folio_canonico)

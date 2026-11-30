@@ -103,7 +103,7 @@ namespace LuxmanErp.Services
             // Conteos rapidos de solicitudes pendientes y clientes totales
             using (var cmdExtras = new NpgsqlCommand(@"
                 SELECT
-                    (SELECT COUNT(*) FROM solicitudes_contacto WHERE NOT COALESCE(atendida, FALSE)),
+                    (SELECT COUNT(*) FROM solicitudes_contacto WHERE NOT COALESCE(atendida, FALSE) AND NOT COALESCE(eliminada, FALSE)),
                     (SELECT COUNT(*) FROM clientes);", conexion))
             {
                 using var lectorExtra = cmdExtras.ExecuteReader();

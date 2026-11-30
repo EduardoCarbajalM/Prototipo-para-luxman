@@ -84,6 +84,8 @@ namespace LuxmanErp.Services
                     fecha_correo_cotizacion   TIMESTAMPTZ,
                     id_pdf_cotizacion         VARCHAR(64),
                     atendida                  BOOLEAN DEFAULT FALSE,
+                    eliminada                 BOOLEAN NOT NULL DEFAULT FALSE,
+                    fecha_eliminacion         TIMESTAMPTZ,
                     fecha_creacion            TIMESTAMP DEFAULT NOW()
                 );
 
@@ -92,7 +94,9 @@ namespace LuxmanErp.Services
                 ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS estado_solicitud VARCHAR(20) DEFAULT 'PENDIENTE';
                 ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS correo_cotizacion_enviado BOOLEAN NOT NULL DEFAULT FALSE;
                 ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS fecha_correo_cotizacion TIMESTAMPTZ;
-                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS id_pdf_cotizacion VARCHAR(64);", conexion))
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS id_pdf_cotizacion VARCHAR(64);
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS eliminada BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS fecha_eliminacion TIMESTAMPTZ;", conexion))
             {
                 asegurarColumna.ExecuteNonQuery();
             }
@@ -126,7 +130,9 @@ namespace LuxmanErp.Services
                    sc.folio, pv.folio AS folio_proy_exacto,
                    COALESCE(sc.correo_cotizacion_enviado, FALSE),
                    sc.fecha_correo_cotizacion,
-                   sc.id_pdf_cotizacion
+                   sc.id_pdf_cotizacion,
+                   COALESCE(sc.eliminada, FALSE),
+                   sc.fecha_eliminacion
             FROM solicitudes_contacto sc
             LEFT JOIN LATERAL (
                 SELECT p.id_proyecto, p.numero_folio, p.fecha_creacion, p.folio
@@ -144,7 +150,26 @@ namespace LuxmanErp.Services
             AsegurarTabla(conexion);
 
             using var comando = new NpgsqlCommand(
-                SelectBase + " ORDER BY sc.fecha_creacion DESC, sc.id_solicitud DESC;",
+                SelectBase + " WHERE NOT COALESCE(sc.eliminada, FALSE) ORDER BY sc.fecha_creacion DESC, sc.id_solicitud DESC;",
+                conexion);
+
+            var lista = new List<SolicitudContacto>();
+            using var lector = comando.ExecuteReader();
+            while (lector.Read())
+            {
+                lista.Add(Mapear(lector));
+            }
+            return lista;
+        }
+
+        public List<SolicitudContacto> ListarPapelera()
+        {
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using var comando = new NpgsqlCommand(
+                SelectBase + " WHERE COALESCE(sc.eliminada, FALSE) = TRUE ORDER BY sc.fecha_eliminacion DESC NULLS LAST, sc.id_solicitud DESC;",
                 conexion);
 
             var lista = new List<SolicitudContacto>();
@@ -315,6 +340,113 @@ namespace LuxmanErp.Services
             };
         }
 
+        public SolicitudContacto? EnviarAPapelera(int id_solicitud)
+        {
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using var comando = new NpgsqlCommand(@"
+                UPDATE solicitudes_contacto
+                SET eliminada = TRUE,
+                    fecha_eliminacion = NOW()
+                WHERE id_solicitud = @id_solicitud
+                  AND NOT COALESCE(eliminada, FALSE);", conexion);
+            comando.Parameters.AddWithValue("id_solicitud", id_solicitud);
+
+            if (comando.ExecuteNonQuery() == 0)
+                return null;
+
+            return ObtenerPorId(id_solicitud);
+        }
+
+        public SolicitudContacto? RestaurarDePapelera(int id_solicitud)
+        {
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using var comando = new NpgsqlCommand(@"
+                UPDATE solicitudes_contacto
+                SET eliminada = FALSE,
+                    fecha_eliminacion = NULL
+                WHERE id_solicitud = @id_solicitud
+                  AND COALESCE(eliminada, FALSE) = TRUE;", conexion);
+            comando.Parameters.AddWithValue("id_solicitud", id_solicitud);
+
+            if (comando.ExecuteNonQuery() == 0)
+                return null;
+
+            return ObtenerPorId(id_solicitud);
+        }
+
+        public SolicitudContacto? EliminarDefinitivamente(int id_solicitud)
+        {
+            var existente = ObtenerPorId(id_solicitud);
+            if (existente == null)
+                return null;
+
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using var transaccion = conexion.BeginTransaction();
+
+            // desvincula de forma segura cualquier proyecto en proyectos_venta para nunca borrar ni fallar por llave foranea
+            using (var desvincular = new NpgsqlCommand(@"
+                UPDATE proyectos_venta
+                SET id_solicitud = NULL
+                WHERE id_solicitud = @id_solicitud;", conexion, transaccion))
+            {
+                desvincular.Parameters.AddWithValue("id_solicitud", id_solicitud);
+                desvincular.ExecuteNonQuery();
+            }
+
+            int filas;
+            using (var eliminar = new NpgsqlCommand(@"
+                DELETE FROM solicitudes_contacto
+                WHERE id_solicitud = @id_solicitud;", conexion, transaccion))
+            {
+                eliminar.Parameters.AddWithValue("id_solicitud", id_solicitud);
+                filas = eliminar.ExecuteNonQuery();
+            }
+
+            transaccion.Commit();
+            return filas > 0 ? existente : null;
+        }
+
+        public int VaciarPapelera()
+        {
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using var transaccion = conexion.BeginTransaction();
+
+            using (var desvincular = new NpgsqlCommand(@"
+                UPDATE proyectos_venta
+                SET id_solicitud = NULL
+                WHERE id_solicitud IN (
+                    SELECT id_solicitud
+                    FROM solicitudes_contacto
+                    WHERE COALESCE(eliminada, FALSE) = TRUE
+                );", conexion, transaccion))
+            {
+                desvincular.ExecuteNonQuery();
+            }
+
+            int eliminadas;
+            using (var vaciar = new NpgsqlCommand(@"
+                DELETE FROM solicitudes_contacto
+                WHERE COALESCE(eliminada, FALSE) = TRUE;", conexion, transaccion))
+            {
+                eliminadas = vaciar.ExecuteNonQuery();
+            }
+
+            transaccion.Commit();
+            return eliminadas;
+        }
+
         private static DateTime? ParsearFechaCompromiso(string? fechaIso)
         {
             if (string.IsNullOrWhiteSpace(fechaIso)) return null;
@@ -367,6 +499,17 @@ namespace LuxmanErp.Services
             }
 
             string? idPdfCotizacion = !lector.IsDBNull(18) ? lector.GetString(18).Trim() : null;
+            bool eliminada = lector.FieldCount > 19 && !lector.IsDBNull(19) && lector.GetBoolean(19);
+
+            DateTimeOffset? fechaEliminacion = null;
+            if (lector.FieldCount > 20 && !lector.IsDBNull(20))
+            {
+                object valorElim = lector.GetValue(20);
+                if (valorElim is DateTimeOffset dtoElim)
+                    fechaEliminacion = dtoElim;
+                else if (valorElim is DateTime dtElim)
+                    fechaEliminacion = new DateTimeOffset(DateTime.SpecifyKind(dtElim, DateTimeKind.Utc));
+            }
 
             string? folioProy = null;
             int? idProy = lector.IsDBNull(11) ? null : lector.GetInt32(11);
@@ -408,6 +551,8 @@ namespace LuxmanErp.Services
                 TipoEquipo = lector.IsDBNull(6) ? null : lector.GetString(6),
                 Mensaje = lector.IsDBNull(7) ? null : lector.GetString(7),
                 Atendida = !lector.IsDBNull(8) && lector.GetBoolean(8),
+                Eliminada = eliminada,
+                FechaEliminacion = fechaEliminacion,
                 FechaCreacion = fechaSol,
                 EstadoSolicitud = estado,
                 CorreoCotizacionEnviado = cotizacionEnviada,

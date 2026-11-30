@@ -34,6 +34,12 @@ namespace LuxmanErp.Controllers
         public SolicitudContacto? Solicitud { get; set; }
     }
 
+    public class RespuestaVaciarPapeleraSolicitudesDTO
+    {
+        [JsonPropertyName("eliminadas")]
+        public int Eliminadas { get; set; }
+    }
+
     [ApiController]
     [Route("api/solicitudes")]
     public class SolicitudContactoController : ControllerBase
@@ -80,6 +86,105 @@ namespace LuxmanErp.Controllers
             catch (Exception)
             {
                 return StatusCode(500, "No se pudieron consultar las solicitudes.");
+            }
+        }
+
+        [HttpGet("papelera")]
+        public IActionResult ListarPapelera([FromHeader(Name = "X-Admin-Token")] string? token)
+        {
+            if (!auth.TokenValido(token))
+                return Unauthorized("Sesión no válida.");
+
+            try
+            {
+                return Ok(servicio.ListarPapelera());
+            }
+            catch (Exception)
+            {
+                return StatusCode(500, "No se pudo consultar la papelera de solicitudes.");
+            }
+        }
+
+        [HttpPatch("{id_solicitud:int}/papelera")]
+        public IActionResult EnviarAPapelera(
+            int id_solicitud,
+            [FromHeader(Name = "X-Admin-Token")] string? token)
+        {
+            if (!auth.TokenValido(token))
+                return Unauthorized("Sesión no válida.");
+
+            try
+            {
+                var actualizada = servicio.EnviarAPapelera(id_solicitud);
+                if (actualizada == null)
+                    return NotFound("No se encontró la solicitud activa indicada.");
+
+                return Ok(actualizada);
+            }
+            catch (Exception)
+            {
+                return StatusCode(500, "No se pudo mover la solicitud a la papelera.");
+            }
+        }
+
+        [HttpPatch("{id_solicitud:int}/restaurar")]
+        public IActionResult RestaurarDePapelera(
+            int id_solicitud,
+            [FromHeader(Name = "X-Admin-Token")] string? token)
+        {
+            if (!auth.TokenValido(token))
+                return Unauthorized("Sesión no válida.");
+
+            try
+            {
+                var restaurada = servicio.RestaurarDePapelera(id_solicitud);
+                if (restaurada == null)
+                    return NotFound("No se encontró la solicitud indicada en la papelera.");
+
+                return Ok(restaurada);
+            }
+            catch (Exception)
+            {
+                return StatusCode(500, "No se pudo restaurar la solicitud desde la papelera.");
+            }
+        }
+
+        [HttpDelete("papelera")]
+        public IActionResult VaciarPapelera([FromHeader(Name = "X-Admin-Token")] string? token)
+        {
+            if (!auth.TokenValido(token))
+                return Unauthorized("Sesión no válida.");
+
+            try
+            {
+                int eliminadas = servicio.VaciarPapelera();
+                return Ok(new RespuestaVaciarPapeleraSolicitudesDTO { Eliminadas = eliminadas });
+            }
+            catch (Exception)
+            {
+                return StatusCode(500, "No se pudo vaciar la papelera de solicitudes.");
+            }
+        }
+
+        [HttpDelete("{id_solicitud:int}")]
+        public IActionResult EliminarDefinitivamente(
+            int id_solicitud,
+            [FromHeader(Name = "X-Admin-Token")] string? token)
+        {
+            if (!auth.TokenValido(token))
+                return Unauthorized("Sesión no válida.");
+
+            try
+            {
+                var eliminada = servicio.EliminarDefinitivamente(id_solicitud);
+                if (eliminada == null)
+                    return NotFound("No se encontró la solicitud indicada.");
+
+                return NoContent();
+            }
+            catch (Exception)
+            {
+                return StatusCode(500, "No se pudo eliminar definitivamente la solicitud.");
             }
         }
 

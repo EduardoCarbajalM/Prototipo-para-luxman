@@ -56,6 +56,12 @@ namespace LuxmanErp.Models
         [JsonPropertyName("atendida")]
         public bool Atendida { get; set; }
 
+        [JsonPropertyName("eliminada")]
+        public bool Eliminada { get; set; }
+
+        [JsonPropertyName("fecha_eliminacion")]
+        public DateTimeOffset? FechaEliminacion { get; set; }
+
         [JsonPropertyName("fecha_creacion")]
         public DateTime FechaCreacion { get; set; }
     }

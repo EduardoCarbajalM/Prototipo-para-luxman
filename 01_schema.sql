@@ -87,6 +87,8 @@ CREATE TABLE solicitudes_contacto (
     fecha_correo_cotizacion   TIMESTAMPTZ,
     id_pdf_cotizacion         VARCHAR(64),
     atendida                  BOOLEAN DEFAULT FALSE,
+    eliminada                 BOOLEAN NOT NULL DEFAULT FALSE,
+    fecha_eliminacion         TIMESTAMPTZ,
     fecha_creacion            TIMESTAMP DEFAULT NOW()
 );
 
