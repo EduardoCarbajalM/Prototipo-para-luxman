@@ -233,23 +233,41 @@ namespace LuxmanErp.Controllers
 
         // envia correo HTML al cliente adjuntando obligatoriamente la cotizacion PDF (desde MongoDB o archivo subido)
         [HttpPost("{id}/enviar-correo")]
+        [Consumes("multipart/form-data")]
         [RequestSizeLimit(15_728_640)]
+        [RequestFormLimits(MultipartBodyLengthLimit = 15_728_640)]
         public async Task<IActionResult> EnviarCorreoCliente(
             int id,
-            [FromForm] string? asunto,
-            [FromForm] string? mensaje,
-            [FromForm] string? cuerpo,
-            [FromForm] string? id_membrete,
-            [FromForm] IFormFile? archivo_pdf,
+            [FromForm] EnviarCorreoSolicitudFormDTO? datos,
             [FromHeader(Name = "X-Admin-Token")] string? token)
         {
             if (!auth.TokenValido(token))
                 return Unauthorized("Sesión no válida.");
 
-            string asuntoLimpio = (asunto ?? "").Trim();
-            string mensajeLimpio = !string.IsNullOrWhiteSpace(mensaje)
-                ? mensaje.Trim()
-                : (cuerpo ?? "").Trim();
+            string? asuntoRecibido = datos?.Asunto;
+            string? mensajeRecibido = datos?.Mensaje;
+            string? cuerpoRecibido = datos?.Cuerpo;
+            string? idMembreteRecibido = datos?.IdMembrete;
+            IFormFile? archivoPdfRecibido = datos?.ArchivoPdf;
+
+            if (Request.HasFormContentType &&
+                string.IsNullOrWhiteSpace(asuntoRecibido) &&
+                string.IsNullOrWhiteSpace(mensajeRecibido) &&
+                archivoPdfRecibido == null)
+            {
+                var formulario = await Request.ReadFormAsync();
+                asuntoRecibido = formulario["asunto"].ToString();
+                mensajeRecibido = formulario["mensaje"].ToString();
+                cuerpoRecibido = formulario["cuerpo"].ToString();
+                idMembreteRecibido = formulario["id_membrete"].ToString();
+                archivoPdfRecibido = formulario.Files.GetFile("archivo_pdf")
+                    ?? (formulario.Files.Count > 0 ? formulario.Files[0] : null);
+            }
+
+            string asuntoLimpio = (asuntoRecibido ?? "").Trim();
+            string mensajeLimpio = !string.IsNullOrWhiteSpace(mensajeRecibido)
+                ? mensajeRecibido.Trim()
+                : (cuerpoRecibido ?? "").Trim();
 
             if (string.IsNullOrWhiteSpace(asuntoLimpio) || asuntoLimpio.Length > 200)
                 return BadRequest("El asunto del correo es obligatorio (máximo 200 caracteres).");
@@ -257,8 +275,8 @@ namespace LuxmanErp.Controllers
             if (string.IsNullOrWhiteSpace(mensajeLimpio) || mensajeLimpio.Length > 8000)
                 return BadRequest("Escribe el mensaje para el cliente antes de enviar el correo.");
 
-            bool tieneIdMembrete = !string.IsNullOrWhiteSpace(id_membrete);
-            bool tieneArchivoSubido = archivo_pdf != null && archivo_pdf.Length > 0;
+            bool tieneIdMembrete = !string.IsNullOrWhiteSpace(idMembreteRecibido);
+            bool tieneArchivoSubido = archivoPdfRecibido != null && archivoPdfRecibido.Length > 0;
 
             if (!tieneIdMembrete && !tieneArchivoSubido)
             {
@@ -278,12 +296,12 @@ namespace LuxmanErp.Controllers
 
                 if (tieneArchivoSubido)
                 {
-                    if (archivo_pdf!.Length > TamanoMaximoPdfBytes)
+                    if (archivoPdfRecibido!.Length > TamanoMaximoPdfBytes)
                         return BadRequest("El archivo PDF supera el tamaño máximo permitido de 12 MB.");
 
                     await using (var ms = new MemoryStream())
                     {
-                        await archivo_pdf.CopyToAsync(ms);
+                        await archivoPdfRecibido.CopyToAsync(ms);
                         bytesPdf = ms.ToArray();
                     }
 
@@ -313,14 +331,14 @@ namespace LuxmanErp.Controllers
                 }
                 else
                 {
-                    var docMongo = await memebreteRepo.ObtenerAsync(id_membrete!.Trim());
+                    var docMongo = await memebreteRepo.ObtenerAsync(idMembreteRecibido!.Trim());
                     if (docMongo == null || docMongo.ArchivoPdf == null || docMongo.ArchivoPdf.Length == 0)
                     {
                         return BadRequest("No se encontró el PDF seleccionado en el Historial de Membretes de MongoDB.");
                     }
 
                     bytesPdf = docMongo.ArchivoPdf;
-                    idPdfFinal = docMongo.IdDocumento ?? id_membrete.Trim();
+                    idPdfFinal = docMongo.IdDocumento ?? idMembreteRecibido.Trim();
                     nombreAdjuntoPdf = $"Cotizacion_{solicitud.Folio}_MEM-{Math.Max(1, docMongo.NumeroFolio):D5}.pdf";
                 }
 

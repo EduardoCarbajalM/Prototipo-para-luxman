@@ -1,5 +1,7 @@
 using System;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 
 namespace LuxmanErp.Models
 {
@@ -96,14 +98,23 @@ namespace LuxmanErp.Models
         public bool Atendida { get; set; }
     }
 
-    // cuerpo redactado por el Ing. Raul para enviar correo directo al cliente desde Solicitudes Clientes
-    public class EnviarCorreoSolicitudDTO
+    // formulario multipart/form-data para enviar correo con cotizacion PDF adjunta al cliente
+    public class EnviarCorreoSolicitudFormDTO
     {
-        [JsonPropertyName("asunto")]
+        [FromForm(Name = "asunto")]
         public string? Asunto { get; set; }
 
-        [JsonPropertyName("cuerpo")]
+        [FromForm(Name = "mensaje")]
+        public string? Mensaje { get; set; }
+
+        [FromForm(Name = "cuerpo")]
         public string? Cuerpo { get; set; }
+
+        [FromForm(Name = "id_membrete")]
+        public string? IdMembrete { get; set; }
+
+        [FromForm(Name = "archivo_pdf")]
+        public IFormFile? ArchivoPdf { get; set; }
     }
 
     // parametros opcionales al aprobar una solicitud conservando su folio LUX-YYYY-NNN

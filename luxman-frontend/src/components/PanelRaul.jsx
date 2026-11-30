@@ -674,13 +674,15 @@ function SolicitudesClientes({ alSesionExpirada }) {
         formData.append('archivo_pdf', archivoPdfSubido);
       }
 
+      // NO incluir 'Content-Type' manualmente: el navegador genera 'multipart/form-data; boundary=...'
+      const tokenActual = obtenerTokenAdmin();
+      const cabecerasMultipart = tokenActual ? { 'X-Admin-Token': tokenActual } : {};
+
       const respuesta = await fetch(
         `${URL_BASE}/api/solicitudes/${modalCorreo.solicitud.id_solicitud}/enviar-correo`,
         {
           method: 'POST',
-          headers: {
-            'X-Admin-Token': obtenerTokenAdmin(),
-          },
+          headers: cabecerasMultipart,
           body: formData,
         }
       );
@@ -692,7 +694,14 @@ function SolicitudesClientes({ alSesionExpirada }) {
 
       if (!respuesta.ok) {
         const txt = await respuesta.text();
-        throw new Error(txt || 'No se pudo enviar el correo por SMTP.');
+        let mensajeLimpio = txt;
+        try {
+          const obj = JSON.parse(txt);
+          mensajeLimpio = obj?.detail || obj?.title || txt;
+        } catch {
+          // respuesta en texto plano
+        }
+        throw new Error(mensajeLimpio || 'No se pudo enviar el correo por SMTP.');
       }
 
       const data = await respuesta.json();
