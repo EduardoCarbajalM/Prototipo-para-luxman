@@ -13,6 +13,8 @@ import {
   Calendar,
   Calculator,
   Clock,
+  Search,
+  X,
 } from "lucide-react";
 import { URL_BASE } from "../api";
 
@@ -78,9 +80,41 @@ const formatearFechaCorta = (fechaTexto) => {
     const [anio, mes, dia] = fechaTexto.split("-");
     return `${dia}/${mes}/${anio}`;
   }
+  const matchIso = String(fechaTexto).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (matchIso) {
+    return `${matchIso[3]}/${matchIso[2]}/${matchIso[1]}`;
+  }
   const iso = fechaTexto.endsWith("Z") ? fechaTexto : `${fechaTexto}Z`;
   return new Date(iso).toLocaleDateString("es-MX", { dateStyle: "short" });
 };
+
+function normalizarTextoBusqueda(valor) {
+  return String(valor || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function obtenerFechaIsoProyecto(fechaTexto) {
+  if (!fechaTexto) return "";
+  const match = String(fechaTexto).match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : "";
+}
+
+function obtenerTimestampCreacion(proyecto) {
+  if (!proyecto?.fecha_creacion) return 0;
+  const t = new Date(proyecto.fecha_creacion).getTime();
+  return Number.isNaN(t) ? 0 : t;
+}
+
+function compararProyectosMasRecientes(a, b) {
+  const diffFecha = obtenerTimestampCreacion(b) - obtenerTimestampCreacion(a);
+  if (diffFecha !== 0) return diffFecha;
+  const diffId = (Number(b?.id_proyecto) || 0) - (Number(a?.id_proyecto) || 0);
+  if (diffId !== 0) return diffId;
+  return (Number(b?.numero_folio) || 0) - (Number(a?.numero_folio) || 0);
+}
 
 function obtenerIndicePaso(etapa_fabricacion) {
   const idx = PASOS_FABRICACION.indexOf(etapa_fabricacion);
@@ -109,7 +143,10 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
   const [aviso, setAviso] = useState("");
 
   const [pestanaVista, setPestanaVista] = useState("activos"); // 'activos' | 'papelera'
-  const [filtroEstado, setFiltroEstado] = useState("TODOS"); // 'TODOS' | 'COTIZADO' | 'APROBADO' | 'RECHAZADO'
+  const [filtroEstado, setFiltroEstado] = useState("TODOS"); // 'TODOS' | 'RECIENTES' | 'COTIZADO' | 'APROBADO' | 'RECHAZADO'
+  const [busquedaTexto, setBusquedaTexto] = useState("");
+  const [fechaFiltro, setFechaFiltro] = useState("");
+  const [modoFechaFiltro, setModoFechaFiltro] = useState("exacta"); // 'exacta' | 'desde'
 
   // Formulario para crear proyecto / cotización
   const [mostrarFormularioNuevo, setMostrarFormularioNuevo] = useState(false);
@@ -566,11 +603,67 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
     }
   }
 
+  const hayFiltrosBusquedaActivos = Boolean(busquedaTexto.trim() || fechaFiltro);
+
+  const limpiarFiltrosBusqueda = () => {
+    setBusquedaTexto("");
+    setFechaFiltro("");
+  };
+
   const proyectosFiltrados = useMemo(() => {
-    if (pestanaVista === "papelera") return papelera;
-    if (filtroEstado === "TODOS") return proyectos;
-    return proyectos.filter((p) => p.estado_venta === filtroEstado);
-  }, [pestanaVista, papelera, proyectos, filtroEstado]);
+    const origen = pestanaVista === "papelera" ? papelera : proyectos;
+    const ordenados = [...origen].sort(compararProyectosMasRecientes);
+
+    let resultado = ordenados;
+
+    if (pestanaVista === "activos") {
+      if (filtroEstado === "RECIENTES") {
+        const limite30DiasMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+        const ultimos30Dias = ordenados.filter(
+          (p) => obtenerTimestampCreacion(p) >= limite30DiasMs
+        );
+        resultado = ultimos30Dias.length > 0 ? ultimos30Dias : ordenados.slice(0, 10);
+      } else if (filtroEstado !== "TODOS") {
+        resultado = ordenados.filter((p) => p.estado_venta === filtroEstado);
+      }
+    }
+
+    const termino = normalizarTextoBusqueda(busquedaTexto);
+    if (termino) {
+      resultado = resultado.filter((p) => {
+        const campos = [
+          p.nombre_proyecto,
+          p.codigo_folio,
+          p.nombre_cliente,
+          p.razon_social_facturacion,
+          p.sector,
+        ]
+          .map(normalizarTextoBusqueda)
+          .join(" ");
+        return campos.includes(termino);
+      });
+    }
+
+    if (fechaFiltro) {
+      resultado = resultado.filter((p) => {
+        const isoProyecto = obtenerFechaIsoProyecto(p.fecha_creacion);
+        if (!isoProyecto) return false;
+        return modoFechaFiltro === "desde"
+          ? isoProyecto >= fechaFiltro
+          : isoProyecto === fechaFiltro;
+      });
+    }
+
+    return resultado;
+  }, [
+    pestanaVista,
+    papelera,
+    proyectos,
+    filtroEstado,
+    busquedaTexto,
+    fechaFiltro,
+    modoFechaFiltro,
+  ]);
 
   const montoAnticipoCalculadoModal = useMemo(() => {
     if (!proyectoEnCierre) return 0;
@@ -804,11 +897,12 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
         </ul>
 
         {pestanaVista === "activos" && (
-          <div className="btn-group btn-group-sm" role="group">
+          <div className="btn-group btn-group-sm flex-wrap" role="group" aria-label="Filtro por estado de proyecto">
             {[
               ["TODOS", "Todos"],
+              ["RECIENTES", "Recientes"],
               ["COTIZADO", "Cotizados"],
-              ["APROBADO", "Aprobados / En Taller"],
+              ["APROBADO", "Aprobados / En taller"],
               ["RECHAZADO", "Rechazados"],
             ].map(([valor, etq]) => (
               <button
@@ -824,6 +918,69 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
         )}
       </div>
 
+      {/* ===== BARRA COMPACTA DE BÚSQUEDA EN TIEMPO REAL + FILTRO POR FECHA ===== */}
+      <div className="card shadow-sm border-0 mb-3">
+        <div className="card-body py-2 px-3">
+          <div className="row g-2 align-items-center">
+            <div className="col-lg-6 col-md-12">
+              <div className="input-group input-group-sm">
+                <span className="input-group-text bg-light border-end-0 text-secondary">
+                  <Search size={15} />
+                </span>
+                <input
+                  type="text"
+                  className="form-control border-start-0"
+                  placeholder="Buscar por equipo (ej. tanque, marmita), folio o cliente..."
+                  value={busquedaTexto}
+                  onChange={(e) => setBusquedaTexto(e.target.value)}
+                  aria-label="Buscar proyectos por equipo, folio, cliente o sector"
+                />
+              </div>
+            </div>
+
+            <div className="col-lg-4 col-sm-8">
+              <div className="input-group input-group-sm">
+                <select
+                  className="form-select bg-light text-secondary fw-semibold"
+                  style={{ maxWidth: "112px" }}
+                  value={modoFechaFiltro}
+                  onChange={(e) => setModoFechaFiltro(e.target.value)}
+                  aria-label="Modo de filtro por fecha"
+                >
+                  <option value="exacta">Fecha:</option>
+                  <option value="desde">Desde:</option>
+                </select>
+                <input
+                  type="date"
+                  className="form-control"
+                  value={fechaFiltro}
+                  onChange={(e) => setFechaFiltro(e.target.value)}
+                  aria-label="Filtrar por fecha de creación"
+                />
+              </div>
+            </div>
+
+            <div className="col-lg-2 col-sm-4 d-flex justify-content-sm-end align-items-center gap-2">
+              {hayFiltrosBusquedaActivos ? (
+                <button
+                  type="button"
+                  onClick={limpiarFiltrosBusqueda}
+                  className="btn btn-outline-secondary btn-sm w-100 d-inline-flex align-items-center justify-content-center gap-1"
+                >
+                  <X size={14} />
+                  <span>Limpiar filtros</span>
+                </button>
+              ) : (
+                <span className="small text-secondary ms-auto d-none d-lg-inline">
+                  {proyectosFiltrados.length}{" "}
+                  {proyectosFiltrados.length === 1 ? "proyecto" : "proyectos"}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* ===== LISTADO DE PROYECTOS ===== */}
       {cargando ? (
         <div className="card shadow-sm p-5 text-center text-secondary">
@@ -834,9 +991,24 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador }) {
         </div>
       ) : proyectosFiltrados.length === 0 ? (
         <div className="card shadow-sm p-5 text-center text-secondary">
-          {pestanaVista === "activos"
-            ? "No hay proyectos registrados en esta vista."
-            : "La papelera de proyectos está vacía."}
+          <div>
+            {hayFiltrosBusquedaActivos
+              ? "No se encontraron proyectos que coincidan con la búsqueda o fecha seleccionada."
+              : pestanaVista === "activos"
+              ? "No hay proyectos registrados en esta vista."
+              : "La papelera de proyectos está vacía."}
+          </div>
+          {hayFiltrosBusquedaActivos && (
+            <div className="mt-2">
+              <button
+                type="button"
+                onClick={limpiarFiltrosBusqueda}
+                className="btn btn-outline-secondary btn-sm"
+              >
+                Limpiar filtros
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="d-flex flex-column gap-3">
