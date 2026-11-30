@@ -23,6 +23,15 @@ namespace LuxmanErp.Services
             "Entregado"
         };
 
+        private static readonly string[] SectoresDashboard =
+        {
+            "Agroalimentaria",
+            "Farmacéutica",
+            "Cosmética",
+            "Química",
+            "Otro"
+        };
+
         public DashboardService(IConfiguration configuracion)
         {
             cadenaConexion = configuracion.GetConnectionString("DefaultConnection")
@@ -105,8 +114,8 @@ namespace LuxmanErp.Services
                 }
             }
 
-            // 2. Desglose por sector industrial (garantizando siempre todos los sectores del catalogo)
-            var mapaSectores = ClienteService.SectoresValidos.ToDictionary(
+            // 2. Desglose por sector industrial (Agroalimentaria, Farmaceutica, Cosmetica, Quimica y Otro)
+            var mapaSectores = SectoresDashboard.ToDictionary(
                 sec => sec,
                 sec => new SectorMetricaDTO { Sector = sec },
                 StringComparer.OrdinalIgnoreCase);
@@ -127,10 +136,8 @@ namespace LuxmanErp.Services
                 {
                     string nombreSec = ClienteService.NormalizarSector(lectorSec.GetString(0));
                     if (!mapaSectores.TryGetValue(nombreSec, out var itemSec))
-                    {
-                        itemSec = new SectorMetricaDTO { Sector = nombreSec };
-                        mapaSectores[nombreSec] = itemSec;
-                    }
+                        continue;
+
                     itemSec.CantidadProyectos += lectorSec.GetInt32(1);
                     itemSec.CantidadAprobados += lectorSec.GetInt32(2);
                     itemSec.MontoCotizado = Math.Round(itemSec.MontoCotizado + lectorSec.GetDecimal(3), 2);
@@ -138,7 +145,7 @@ namespace LuxmanErp.Services
                 }
             }
 
-            resultado.ProyectosPorSector = ClienteService.SectoresValidos
+            resultado.ProyectosPorSector = SectoresDashboard
                 .Select(s => mapaSectores[s])
                 .ToList();
 

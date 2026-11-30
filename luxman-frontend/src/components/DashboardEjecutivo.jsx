@@ -15,12 +15,19 @@ import { URL_BASE } from "../api";
 
 const URL_METRICAS = `${URL_BASE}/api/dashboard/metricas`;
 
+const SECTORES_DASHBOARD = [
+  "Agroalimentaria",
+  "Farmacéutica",
+  "Cosmética",
+  "Química",
+  "Otro",
+];
+
 const COLORES_SECTOR = [
   "#1d4ed8",
   "#0284c7",
   "#0d9488",
   "#4f46e5",
-  "#d97706",
   "#64748b",
 ];
 
@@ -81,23 +88,28 @@ function DashboardEjecutivo({ alCambiarSubmodulo }) {
     cargarMetricas(fecha_limite);
   }, [cargarMetricas, fecha_limite]);
 
+  const sectoresDashboard = useMemo(() => {
+    const lista = metricas?.proyectos_por_sector || [];
+    return lista.filter((s) => SECTORES_DASHBOARD.includes(s.sector));
+  }, [metricas]);
+
   const maxMontoSector = useMemo(() => {
-    if (!metricas?.proyectos_por_sector?.length) return 1;
+    if (!sectoresDashboard.length) return 1;
     return Math.max(
       1,
-      ...metricas.proyectos_por_sector.map((s) =>
+      ...sectoresDashboard.map((s) =>
         Math.max(Number(s.monto_cotizado || 0), Number(s.monto_vendido || 0))
       )
     );
-  }, [metricas]);
+  }, [sectoresDashboard]);
 
   const maxCantidadSector = useMemo(() => {
-    if (!metricas?.proyectos_por_sector?.length) return 1;
+    if (!sectoresDashboard.length) return 1;
     return Math.max(
       1,
-      ...metricas.proyectos_por_sector.map((s) => Number(s.cantidad_proyectos || 0))
+      ...sectoresDashboard.map((s) => Number(s.cantidad_proyectos || 0))
     );
-  }, [metricas]);
+  }, [sectoresDashboard]);
 
   const maxEtapa = useMemo(() => {
     if (!metricas?.proyectos_por_etapa?.length) return 1;
@@ -329,7 +341,7 @@ function DashboardEjecutivo({ alCambiarSubmodulo }) {
                 </div>
               ) : (
                 <div className="d-flex flex-column gap-3">
-                  {(metricas?.proyectos_por_sector || []).map((item, idx) => {
+                  {sectoresDashboard.map((item, idx) => {
                     const montoCot = Number(item.monto_cotizado || 0);
                     const montoVen = Number(item.monto_vendido || 0);
                     const usarEscalaMonto = maxMontoSector > 1;
