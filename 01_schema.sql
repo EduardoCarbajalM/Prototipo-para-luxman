@@ -74,6 +74,7 @@ CREATE TABLE calculos_tanques (
 -- 4. tabla de prospectos recibidos desde la landing page
 CREATE TABLE solicitudes_contacto (
     id_solicitud     SERIAL PRIMARY KEY,
+    folio            VARCHAR(30),
     nombre           VARCHAR(150) NOT NULL,
     empresa          VARCHAR(150),
     correo           VARCHAR(150) NOT NULL,
@@ -90,6 +91,7 @@ CREATE TABLE solicitudes_contacto (
 CREATE TABLE proyectos_venta (
     id_proyecto               SERIAL PRIMARY KEY,
     numero_folio              INTEGER NOT NULL DEFAULT 1,
+    folio                     VARCHAR(30),
     id_cliente                INTEGER REFERENCES clientes(id_cliente) ON DELETE SET NULL,
     id_solicitud              INTEGER REFERENCES solicitudes_contacto(id_solicitud) ON DELETE SET NULL,
     id_calculo                INTEGER REFERENCES calculos_tanques(id_calculo) ON DELETE SET NULL,

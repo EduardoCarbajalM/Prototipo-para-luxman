@@ -1630,19 +1630,69 @@
   color: #ffffff;
 }
 
+.lx-chat-success-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  flex: 1 1 auto;
+}
+
 .lx-chat-success {
   border: 1px solid #e2e8f0;
   background-color: #f8fafc;
-  padding: 1.25rem;
+  padding: 1.15rem 1.25rem;
 }
 
 .lx-chat-success-head {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-weight: 700;
   color: #0a1628;
-  margin-bottom: 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.lx-chat-success-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lx-chat-success-icon {
+  color: #16a34a;
+  flex-shrink: 0;
+}
+
+.lx-chat-folio-badge {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  background-color: #0a1628;
+  border: 1px solid #1e3a8a;
+  border-radius: 4px;
+  padding: 0.24rem 0.68rem;
+}
+
+.lx-chat-folio-inline {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: 0.03em;
+  color: #1d4ed8 !important;
+}
+
+.lx-chat-success-bottom-note {
+  margin: auto 0 0 0;
+  padding: 0.85rem 1.05rem;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid #2563eb;
+  border-radius: 4px;
+  font-size: 0.87rem;
+  line-height: 1.55;
+  color: #334155;
 }
 
 .lx-chat-success-table {
@@ -1764,15 +1814,30 @@
   font-size: 0.92rem;
 }
 
-.lx-tracking-pending-note {
+.lx-tracking-pending-note,
+.lx-tracking-status-box {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 1rem;
-  background-color: #f4f6f9;
-  border: 1px solid #e2e8f0;
-  font-size: 0.9rem;
-  color: #1e293b;
+  gap: 11px;
+  padding: 1rem 1.15rem;
+  border-radius: 4px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.lx-tracking-status-box.pendiente {
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+  border-left: 4px solid #d97706;
+  color: #92400e;
+}
+
+.lx-tracking-status-box.rechazada {
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  border-left: 4px solid #dc2626;
+  color: #991b1b;
 }
 
 .lx-horizontal-stepper {

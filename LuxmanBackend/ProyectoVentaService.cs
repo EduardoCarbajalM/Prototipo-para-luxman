@@ -39,6 +39,70 @@ namespace LuxmanErp.Services
             return $"LUX-{anio}-{Math.Max(1, numeroFolio):D3}";
         }
 
+        public static int ExtraerNumeroDeCodigoFolio(string? codigoFolio)
+        {
+            if (string.IsNullOrWhiteSpace(codigoFolio)) return 0;
+            var match = Regex.Match(codigoFolio.Trim(), @"(\d+)\s*$");
+            return match.Success && int.TryParse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int num) && num > 0
+                ? num
+                : 0;
+        }
+
+        // calcula el siguiente folio consecutivo LUX-YYYY-NNN tomando el numero mas alto entre proyectos_venta y solicitudes_contacto
+        public static (int NumeroFolio, string CodigoFolio) ObtenerSiguienteFolioConsecutivoGlobal(
+            NpgsqlConnection conexion,
+            DateTime fechaReferencia,
+            NpgsqlTransaction? transaccion = null)
+        {
+            if (transaccion != null)
+            {
+                using var cmdLock = new NpgsqlCommand("SELECT pg_advisory_xact_lock(772026);", conexion, transaccion);
+                cmdLock.ExecuteNonQuery();
+            }
+
+            int maxNumero = 0;
+
+            using (var cmdMaxProy = new NpgsqlCommand(
+                "SELECT COALESCE(MAX(numero_folio), 0) FROM proyectos_venta;",
+                conexion,
+                transaccion))
+            {
+                object? val = cmdMaxProy.ExecuteScalar();
+                if (val != null && val != DBNull.Value)
+                {
+                    maxNumero = Math.Max(maxNumero, Convert.ToInt32(val));
+                }
+            }
+
+            using (var cmdFoliosProy = new NpgsqlCommand(
+                "SELECT folio FROM proyectos_venta WHERE folio IS NOT NULL AND TRIM(folio) <> '';",
+                conexion,
+                transaccion))
+            using (var lectorProy = cmdFoliosProy.ExecuteReader())
+            {
+                while (lectorProy.Read())
+                {
+                    maxNumero = Math.Max(maxNumero, ExtraerNumeroDeCodigoFolio(lectorProy.GetString(0)));
+                }
+            }
+
+            using (var cmdFoliosSol = new NpgsqlCommand(
+                "SELECT folio FROM solicitudes_contacto WHERE folio IS NOT NULL AND TRIM(folio) <> '';",
+                conexion,
+                transaccion))
+            using (var lectorSol = cmdFoliosSol.ExecuteReader())
+            {
+                while (lectorSol.Read())
+                {
+                    maxNumero = Math.Max(maxNumero, ExtraerNumeroDeCodigoFolio(lectorSol.GetString(0)));
+                }
+            }
+
+            int siguiente = maxNumero + 1;
+            int anio = fechaReferencia == default ? MemebretePdfService.AhoraMexico().Year : fechaReferencia.Year;
+            return (siguiente, $"LUX-{anio}-{siguiente:D3}");
+        }
+
         // ejecuta la migracion segura de clientes y proyectos_venta al iniciar o consultar
         public void AsegurarEsquemaInicial()
         {
@@ -51,9 +115,10 @@ namespace LuxmanErp.Services
         {
             ClienteService.AsegurarTablaYSemilla(conexion);
 
-            using var comando = new NpgsqlCommand(@"
+            using (var comando = new NpgsqlCommand(@"
                 CREATE TABLE IF NOT EXISTS solicitudes_contacto (
                     id_solicitud     SERIAL PRIMARY KEY,
+                    folio            VARCHAR(30),
                     nombre           VARCHAR(150) NOT NULL,
                     empresa          VARCHAR(150),
                     correo           VARCHAR(150) NOT NULL,
@@ -66,12 +131,15 @@ namespace LuxmanErp.Services
                     fecha_creacion   TIMESTAMP DEFAULT NOW()
                 );
 
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS folio VARCHAR(30);
                 ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS sector VARCHAR(60);
                 ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS estado_solicitud VARCHAR(20) DEFAULT 'PENDIENTE';
+                CREATE INDEX IF NOT EXISTS idx_solicitudes_contacto_folio ON solicitudes_contacto(folio);
 
                 CREATE TABLE IF NOT EXISTS proyectos_venta (
                     id_proyecto               SERIAL PRIMARY KEY,
                     numero_folio              INTEGER NOT NULL DEFAULT 1,
+                    folio                     VARCHAR(30),
                     id_cliente                INTEGER REFERENCES clientes(id_cliente) ON DELETE SET NULL,
                     id_solicitud              INTEGER REFERENCES solicitudes_contacto(id_solicitud) ON DELETE SET NULL,
                     id_calculo                INTEGER,
@@ -101,6 +169,7 @@ namespace LuxmanErp.Services
                 );
 
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS numero_folio INTEGER DEFAULT 1;
+                ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS folio VARCHAR(30);
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS id_cliente INTEGER;
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS id_solicitud INTEGER;
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS id_calculo INTEGER;
@@ -127,30 +196,86 @@ namespace LuxmanErp.Services
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS fecha_creacion TIMESTAMP DEFAULT NOW();
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS fecha_cierre TIMESTAMP;
                 ALTER TABLE proyectos_venta ADD COLUMN IF NOT EXISTS eliminado BOOLEAN DEFAULT FALSE;
+                CREATE INDEX IF NOT EXISTS idx_proyectos_venta_folio ON proyectos_venta(folio);
 
                 UPDATE proyectos_venta SET numero_folio = id_proyecto WHERE numero_folio IS NULL OR numero_folio <= 0;
                 UPDATE proyectos_venta SET eliminado = FALSE WHERE eliminado IS NULL;
                 UPDATE proyectos_venta SET estado_facturacion = 'PENDIENTE' WHERE estado_facturacion IS NULL OR TRIM(estado_facturacion) = '';
                 UPDATE proyectos_venta SET subtotal_factura = 0 WHERE subtotal_factura IS NULL;
                 UPDATE proyectos_venta SET iva_factura = 0 WHERE iva_factura IS NULL;
-                UPDATE proyectos_venta SET total_factura = 0 WHERE total_factura IS NULL;", conexion);
-            comando.ExecuteNonQuery();
+                UPDATE proyectos_venta SET total_factura = 0 WHERE total_factura IS NULL;
+
+                UPDATE proyectos_venta
+                SET folio = 'LUX-' || EXTRACT(YEAR FROM COALESCE(fecha_creacion, NOW()))::int || '-' || LPAD(GREATEST(COALESCE(numero_folio, id_proyecto), 1)::text, 3, '0')
+                WHERE folio IS NULL OR TRIM(folio) = '';
+
+                UPDATE solicitudes_contacto sc
+                SET folio = pv.folio
+                FROM proyectos_venta pv
+                WHERE pv.id_solicitud = sc.id_solicitud
+                  AND NOT COALESCE(pv.eliminado, FALSE)
+                  AND (sc.folio IS NULL OR TRIM(sc.folio) = '')
+                  AND pv.folio IS NOT NULL;", conexion))
+            {
+                comando.ExecuteNonQuery();
+            }
+
+            // si existen solicitudes historicas previas sin folio asignado, les genera uno consecutivo unico
+            var idsSinFolio = new List<(int Id, DateTime Fecha)>();
+            using (var cmdPendientes = new NpgsqlCommand(@"
+                SELECT id_solicitud, COALESCE(fecha_creacion, NOW())
+                FROM solicitudes_contacto
+                WHERE folio IS NULL OR TRIM(folio) = ''
+                ORDER BY id_solicitud ASC;", conexion))
+            using (var lector = cmdPendientes.ExecuteReader())
+            {
+                while (lector.Read())
+                {
+                    idsSinFolio.Add((lector.GetInt32(0), lector.GetDateTime(1)));
+                }
+            }
+
+            foreach (var item in idsSinFolio)
+            {
+                var (_, nuevoFolio) = ObtenerSiguienteFolioConsecutivoGlobal(conexion, item.Fecha);
+                using var cmdAsig = new NpgsqlCommand(
+                    "UPDATE solicitudes_contacto SET folio = @folio WHERE id_solicitud = @id;",
+                    conexion);
+                cmdAsig.Parameters.AddWithValue("folio", nuevoFolio);
+                cmdAsig.Parameters.AddWithValue("id", item.Id);
+                cmdAsig.ExecuteNonQuery();
+            }
         }
 
         private static int ObtenerMenorFolioDisponible(NpgsqlConnection conexion, NpgsqlTransaction? transaccion = null)
         {
-            var ocupados = new List<int>();
-            using var cmd = new NpgsqlCommand(@"
+            var ocupados = new HashSet<int>();
+            using (var cmd = new NpgsqlCommand(@"
                 SELECT DISTINCT numero_folio
                 FROM proyectos_venta
-                WHERE NOT COALESCE(eliminado, FALSE) AND numero_folio > 0
-                ORDER BY numero_folio ASC;", conexion, transaccion);
-            using var lector = cmd.ExecuteReader();
-            while (lector.Read())
+                WHERE NOT COALESCE(eliminado, FALSE) AND numero_folio > 0;", conexion, transaccion))
+            using (var lector = cmd.ExecuteReader())
             {
-                ocupados.Add(lector.GetInt32(0));
+                while (lector.Read())
+                {
+                    ocupados.Add(lector.GetInt32(0));
+                }
             }
-            return CalculoTanqueService.CalcularMenorEnteroDisponible(ocupados);
+
+            using (var cmdSol = new NpgsqlCommand(@"
+                SELECT folio
+                FROM solicitudes_contacto
+                WHERE folio IS NOT NULL AND TRIM(folio) <> '';", conexion, transaccion))
+            using (var lectorSol = cmdSol.ExecuteReader())
+            {
+                while (lectorSol.Read())
+                {
+                    int n = ExtraerNumeroDeCodigoFolio(lectorSol.GetString(0));
+                    if (n > 0) ocupados.Add(n);
+                }
+            }
+
+            return CalculoTanqueService.CalcularMenorEnteroDisponible(ocupados.OrderBy(x => x).ToList());
         }
 
         // obtiene el menor folio de factura disponible (FAC-YYYY-001) para el año indicado
@@ -193,7 +318,8 @@ namespace LuxmanErp.Services
                    (SELECT ct.numero_folio FROM calculos_tanques ct WHERE ct.id_calculo = pv.id_calculo LIMIT 1) AS folio_calculo,
                    pv.uso_cfdi, pv.regimen_fiscal, pv.metodo_pago, pv.forma_pago,
                    pv.subtotal_factura, pv.iva_factura, pv.total_factura,
-                   pv.estado_facturacion, pv.folio_factura, pv.fecha_facturacion
+                   pv.estado_facturacion, pv.folio_factura, pv.fecha_facturacion,
+                   pv.folio
             FROM proyectos_venta pv
             LEFT JOIN clientes cl ON cl.id_cliente = pv.id_cliente";
 
@@ -278,22 +404,48 @@ namespace LuxmanErp.Services
             int idCreado;
             using (var transaccion = conexion.BeginTransaction())
             {
-                int folioDisponible = ObtenerMenorFolioDisponible(conexion, transaccion);
+                DateTime ahora = MemebretePdfService.AhoraMexico();
+                int folioDisponible;
+                string codigoFolioGuardar;
+
+                string? folioDeSolicitud = null;
+                if (idSolicitud != null)
+                {
+                    using var cmdFolioSol = new NpgsqlCommand(
+                        "SELECT folio FROM solicitudes_contacto WHERE id_solicitud = @id_solicitud;",
+                        conexion,
+                        transaccion);
+                    cmdFolioSol.Parameters.AddWithValue("id_solicitud", idSolicitud.Value);
+                    folioDeSolicitud = (cmdFolioSol.ExecuteScalar() as string)?.Trim();
+                }
+
+                if (!string.IsNullOrWhiteSpace(folioDeSolicitud))
+                {
+                    codigoFolioGuardar = folioDeSolicitud.ToUpperInvariant();
+                    int extraido = ExtraerNumeroDeCodigoFolio(codigoFolioGuardar);
+                    folioDisponible = extraido > 0 ? extraido : ObtenerMenorFolioDisponible(conexion, transaccion);
+                }
+                else
+                {
+                    folioDisponible = ObtenerMenorFolioDisponible(conexion, transaccion);
+                    codigoFolioGuardar = FormatearCodigoFolio(folioDisponible, ahora);
+                }
 
                 using (var insertar = new NpgsqlCommand(@"
                     INSERT INTO proyectos_venta (
-                        numero_folio, id_cliente, id_solicitud, id_calculo,
+                        numero_folio, folio, id_cliente, id_solicitud, id_calculo,
                         nombre_proyecto, sector, monto_cotizado,
-                        estado_facturacion, estado_venta, etapa_fabricacion, eliminado
+                        estado_facturacion, estado_venta, etapa_fabricacion, fecha_creacion, eliminado
                     )
                     VALUES (
-                        @numero_folio, @id_cliente, @id_solicitud, @id_calculo,
+                        @numero_folio, @folio, @id_cliente, @id_solicitud, @id_calculo,
                         @nombre_proyecto, @sector, @monto_cotizado,
-                        'PENDIENTE', 'COTIZADO', 'Cotizado', FALSE
+                        'PENDIENTE', 'COTIZADO', 'Cotizado', @fecha_creacion, FALSE
                     )
                     RETURNING id_proyecto;", conexion, transaccion))
                 {
                     insertar.Parameters.AddWithValue("numero_folio", folioDisponible);
+                    insertar.Parameters.AddWithValue("folio", codigoFolioGuardar);
 
                     var pCliente = insertar.Parameters.AddWithValue("id_cliente", (object?)idCliente ?? DBNull.Value);
                     pCliente.NpgsqlDbType = NpgsqlDbType.Integer;
@@ -307,6 +459,7 @@ namespace LuxmanErp.Services
                     insertar.Parameters.AddWithValue("nombre_proyecto", nombreLimpio);
                     insertar.Parameters.AddWithValue("sector", sectorLimpio);
                     insertar.Parameters.AddWithValue("monto_cotizado", Math.Round(datos.MontoCotizado, 2));
+                    insertar.Parameters.AddWithValue("fecha_creacion", ahora);
 
                     idCreado = (int)insertar.ExecuteScalar()!;
                 }
@@ -314,8 +467,9 @@ namespace LuxmanErp.Services
                 if (idSolicitud != null)
                 {
                     using var marcarSol = new NpgsqlCommand(
-                        "UPDATE solicitudes_contacto SET atendida = TRUE, estado_solicitud = 'APROBADA' WHERE id_solicitud = @id_solicitud;",
+                        "UPDATE solicitudes_contacto SET atendida = TRUE, estado_solicitud = 'APROBADA', folio = COALESCE(NULLIF(TRIM(folio), ''), @folio) WHERE id_solicitud = @id_solicitud;",
                         conexion, transaccion);
+                    marcarSol.Parameters.AddWithValue("folio", codigoFolioGuardar);
                     marcarSol.Parameters.AddWithValue("id_solicitud", idSolicitud.Value);
                     marcarSol.ExecuteNonQuery();
                 }
@@ -326,8 +480,8 @@ namespace LuxmanErp.Services
             return ObtenerPorId(idCreado)!;
         }
 
-        // aprueba directamente una solicitud de prospecto creando su registro real en proyectos_venta con folio LUX-YYYY-XXX
-        // listo para rastrearse en la Landing Page en etapa 'Aprobado / Anticipo Recibido'
+        // aprueba directamente una solicitud de prospecto creando su registro real en proyectos_venta
+        // conservando exactamente el mismo folio LUX-YYYY-NNN que se genero en solicitudes_contacto
         public ProyectoVenta CrearAprobadoDesdeSolicitud(
             int idSolicitud,
             int idCliente,
@@ -360,6 +514,40 @@ namespace LuxmanErp.Services
             int idProyectoResultado;
             using (var transaccion = conexion.BeginTransaction())
             {
+                string? folioExistenteSolicitud = null;
+                DateTime fechaSolicitud = MemebretePdfService.AhoraMexico();
+
+                using (var cmdLeerSol = new NpgsqlCommand(@"
+                    SELECT folio, COALESCE(fecha_creacion, NOW())
+                    FROM solicitudes_contacto
+                    WHERE id_solicitud = @id_solicitud
+                    FOR UPDATE;", conexion, transaccion))
+                {
+                    cmdLeerSol.Parameters.AddWithValue("id_solicitud", idSolicitud);
+                    using var lectorSol = cmdLeerSol.ExecuteReader();
+                    if (lectorSol.Read())
+                    {
+                        folioExistenteSolicitud = lectorSol.IsDBNull(0) ? null : lectorSol.GetString(0).Trim();
+                        fechaSolicitud = lectorSol.GetDateTime(1);
+                    }
+                }
+
+                string folioUnico;
+                int numeroFolioUnico;
+
+                if (!string.IsNullOrWhiteSpace(folioExistenteSolicitud))
+                {
+                    folioUnico = folioExistenteSolicitud.ToUpperInvariant();
+                    int extraido = ExtraerNumeroDeCodigoFolio(folioUnico);
+                    numeroFolioUnico = extraido > 0 ? extraido : idSolicitud;
+                }
+                else
+                {
+                    var generado = ObtenerSiguienteFolioConsecutivoGlobal(conexion, fechaSolicitud, transaccion);
+                    numeroFolioUnico = generado.NumeroFolio;
+                    folioUnico = generado.CodigoFolio;
+                }
+
                 int? idExistente = null;
                 using (var cmdExiste = new NpgsqlCommand(@"
                     SELECT id_proyecto
@@ -379,28 +567,29 @@ namespace LuxmanErp.Services
                 }
                 else
                 {
-                    int folioDisponible = ObtenerMenorFolioDisponible(conexion, transaccion);
+                    DateTime ahora = MemebretePdfService.AhoraMexico();
 
                     using var cmdInsert = new NpgsqlCommand(@"
                         INSERT INTO proyectos_venta (
-                            numero_folio, id_cliente, id_solicitud,
+                            numero_folio, folio, id_cliente, id_solicitud,
                             nombre_proyecto, sector,
                             monto_cotizado, porcentaje_anticipo, monto_anticipo,
                             razon_social_facturacion,
                             estado_facturacion, estado_venta, etapa_fabricacion,
-                            fecha_compromiso_entrega, fecha_cierre, eliminado
+                            fecha_compromiso_entrega, fecha_creacion, fecha_cierre, eliminado
                         )
                         VALUES (
-                            @numero_folio, @id_cliente, @id_solicitud,
+                            @numero_folio, @folio, @id_cliente, @id_solicitud,
                             @nombre_proyecto, @sector,
                             @monto_cotizado, @porcentaje_anticipo, @monto_anticipo,
                             @razon_social,
                             'PENDIENTE', 'APROBADO', 'Aprobado / Anticipo Recibido',
-                            @fecha_compromiso, NOW(), FALSE
+                            @fecha_compromiso, @ahora, @ahora, FALSE
                         )
                         RETURNING id_proyecto;", conexion, transaccion);
 
-                    cmdInsert.Parameters.AddWithValue("numero_folio", folioDisponible);
+                    cmdInsert.Parameters.AddWithValue("numero_folio", numeroFolioUnico);
+                    cmdInsert.Parameters.AddWithValue("folio", folioUnico);
                     cmdInsert.Parameters.AddWithValue("id_cliente", idCliente);
                     cmdInsert.Parameters.AddWithValue("id_solicitud", idSolicitud);
                     cmdInsert.Parameters.AddWithValue("nombre_proyecto", nombreLimpio);
@@ -409,6 +598,7 @@ namespace LuxmanErp.Services
                     cmdInsert.Parameters.AddWithValue("porcentaje_anticipo", pctLimpio);
                     cmdInsert.Parameters.AddWithValue("monto_anticipo", montoAnticipo);
                     cmdInsert.Parameters.AddWithValue("razon_social", razonLimpia);
+                    cmdInsert.Parameters.AddWithValue("ahora", ahora);
 
                     var pFecha = cmdInsert.Parameters.AddWithValue(
                         "fecha_compromiso",
@@ -421,9 +611,11 @@ namespace LuxmanErp.Services
                 using (var cmdSol = new NpgsqlCommand(@"
                     UPDATE solicitudes_contacto
                     SET estado_solicitud = 'APROBADA',
-                        atendida = TRUE
+                        atendida = TRUE,
+                        folio = @folio
                     WHERE id_solicitud = @id_solicitud;", conexion, transaccion))
                 {
+                    cmdSol.Parameters.AddWithValue("folio", folioUnico);
                     cmdSol.Parameters.AddWithValue("id_solicitud", idSolicitud);
                     cmdSol.ExecuteNonQuery();
                 }
@@ -776,7 +968,7 @@ namespace LuxmanErp.Services
             return cmd.ExecuteNonQuery() > 0;
         }
 
-        // consulta publica sin datos sensibles aceptando formato LUX-2026-001 o el numero de folio
+        // consulta publica de seguimiento: primero busca en proyectos_venta y, si no existe, en solicitudes_contacto
         public SeguimientoPublicoProyectoDTO? ObtenerSeguimientoPublico(string? folioTexto)
         {
             if (string.IsNullOrWhiteSpace(folioTexto)) return null;
@@ -784,55 +976,178 @@ namespace LuxmanErp.Services
 
             int? numeroBuscado = null;
             int? anioBuscado = null;
+            string? folioCanonico = null;
 
             var matchLux = Regex.Match(limpio, @"^(?:LUX[-_\s]?)?(?<anio>20\d{2})[-_\s](?<num>\d+)$");
             if (matchLux.Success)
             {
                 anioBuscado = int.Parse(matchLux.Groups["anio"].Value, CultureInfo.InvariantCulture);
                 numeroBuscado = int.Parse(matchLux.Groups["num"].Value, CultureInfo.InvariantCulture);
+                folioCanonico = $"LUX-{anioBuscado.Value}-{numeroBuscado.Value:D3}";
             }
             else if (int.TryParse(Regex.Replace(limpio, @"\D", ""), out int soloNumero) && soloNumero > 0)
             {
                 numeroBuscado = soloNumero;
             }
 
-            if (numeroBuscado == null) return null;
+            if (numeroBuscado == null && string.IsNullOrWhiteSpace(folioCanonico))
+                return null;
 
             using var conexion = new NpgsqlConnection(cadenaConexion);
             conexion.Open();
             AsegurarTabla(conexion);
 
-            string sql = @"
-                SELECT numero_folio, nombre_proyecto, etapa_fabricacion, fecha_compromiso_entrega, fecha_creacion
+            // 1. Buscar primero en proyectos_venta (proyectos ya aprobados / registrados en ventas)
+            string sqlProyecto = @"
+                SELECT numero_folio, folio, nombre_proyecto, estado_venta, etapa_fabricacion, fecha_compromiso_entrega, fecha_creacion
                 FROM proyectos_venta
                 WHERE NOT COALESCE(eliminado, FALSE)
-                  AND numero_folio = @numero_folio"
+                  AND (
+                      (@folio_canonico <> '' AND UPPER(TRIM(COALESCE(folio, ''))) = @folio_canonico)
+                      OR (
+                          numero_folio = @numero_folio"
                 + (anioBuscado.HasValue ? " AND EXTRACT(YEAR FROM fecha_creacion) = @anio" : "")
-                + " ORDER BY fecha_creacion DESC LIMIT 1;";
+                + @"
+                      )
+                  )
+                ORDER BY CASE WHEN estado_venta = 'APROBADO' THEN 0 ELSE 1 END, fecha_creacion DESC
+                LIMIT 1;";
 
-            using var cmd = new NpgsqlCommand(sql, conexion);
-            cmd.Parameters.AddWithValue("numero_folio", numeroBuscado.Value);
-            if (anioBuscado.HasValue)
-                cmd.Parameters.AddWithValue("anio", anioBuscado.Value);
-
-            using var lector = cmd.ExecuteReader();
-            if (!lector.Read()) return null;
-
-            int numFolio = lector.GetInt32(0);
-            string nombreProy = lector.GetString(1);
-            string etapa = lector.IsDBNull(2) ? "Cotizado" : lector.GetString(2);
-            string? fechaCompromiso = lector.IsDBNull(3)
-                ? null
-                : lector.GetDateTime(3).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            DateTime fechaCreacion = lector.IsDBNull(4) ? DateTime.Now : lector.GetDateTime(4);
-
-            return new SeguimientoPublicoProyectoDTO
+            using (var cmdProy = new NpgsqlCommand(sqlProyecto, conexion))
             {
-                Folio = FormatearCodigoFolio(numFolio, fechaCreacion),
-                NombreProyecto = nombreProy,
-                EtapaFabricacion = etapa,
-                FechaCompromisoEntrega = fechaCompromiso
-            };
+                cmdProy.Parameters.AddWithValue("folio_canonico", folioCanonico ?? "");
+                cmdProy.Parameters.AddWithValue("numero_folio", numeroBuscado ?? -1);
+                if (anioBuscado.HasValue)
+                    cmdProy.Parameters.AddWithValue("anio", anioBuscado.Value);
+
+                using var lectorProy = cmdProy.ExecuteReader();
+                if (lectorProy.Read())
+                {
+                    int numFolio = lectorProy.GetInt32(0);
+                    string? folioGuardado = lectorProy.IsDBNull(1) ? null : lectorProy.GetString(1).Trim();
+                    string nombreProy = lectorProy.GetString(2);
+                    string estadoVenta = lectorProy.IsDBNull(3) ? "APROBADO" : lectorProy.GetString(3).Trim().ToUpperInvariant();
+                    string etapa = lectorProy.IsDBNull(4) ? "Aprobado / Anticipo Recibido" : lectorProy.GetString(4).Trim();
+                    string? fechaCompromiso = lectorProy.IsDBNull(5)
+                        ? null
+                        : lectorProy.GetDateTime(5).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    DateTime fechaCreacion = lectorProy.IsDBNull(6) ? DateTime.Now : lectorProy.GetDateTime(6);
+
+                    string folioMostrar = !string.IsNullOrWhiteSpace(folioGuardado)
+                        ? folioGuardado.ToUpperInvariant()
+                        : FormatearCodigoFolio(numFolio, fechaCreacion);
+
+                    if (estadoVenta == "RECHAZADO")
+                    {
+                        return new SeguimientoPublicoProyectoDTO
+                        {
+                            Folio = folioMostrar,
+                            NombreProyecto = nombreProy,
+                            EstadoSeguimiento = "RECHAZADA",
+                            EtapaFabricacion = "RECHAZADA",
+                            FechaCompromisoEntrega = null
+                        };
+                    }
+
+                    if (estadoVenta == "COTIZADO")
+                    {
+                        return new SeguimientoPublicoProyectoDTO
+                        {
+                            Folio = folioMostrar,
+                            NombreProyecto = nombreProy,
+                            EstadoSeguimiento = "PENDIENTE",
+                            EtapaFabricacion = "PENDIENTE",
+                            FechaCompromisoEntrega = null
+                        };
+                    }
+
+                    string etapaAprobada = string.IsNullOrWhiteSpace(etapa) || string.Equals(etapa, "Cotizado", StringComparison.OrdinalIgnoreCase)
+                        ? "Aprobado / Anticipo Recibido"
+                        : etapa;
+
+                    return new SeguimientoPublicoProyectoDTO
+                    {
+                        Folio = folioMostrar,
+                        NombreProyecto = nombreProy,
+                        EstadoSeguimiento = "APROBADO",
+                        EtapaFabricacion = etapaAprobada,
+                        FechaCompromisoEntrega = fechaCompromiso
+                    };
+                }
+            }
+
+            // 2. Si no esta en proyectos_venta, buscar en solicitudes_contacto (PENDIENTE o RECHAZADA)
+            string patronSufijo = numeroBuscado.HasValue
+                ? (anioBuscado.HasValue ? $"^LUX-{anioBuscado.Value}-0*{numeroBuscado.Value}$" : $"-0*{numeroBuscado.Value}$")
+                : "";
+
+            using (var cmdSol = new NpgsqlCommand(@"
+                SELECT folio, tipo_equipo, sector,
+                       COALESCE(NULLIF(TRIM(estado_solicitud), ''),
+                                CASE WHEN COALESCE(atendida, FALSE) THEN 'APROBADA' ELSE 'PENDIENTE' END) AS estado_norm
+                FROM solicitudes_contacto
+                WHERE folio IS NOT NULL
+                  AND TRIM(folio) <> ''
+                  AND (
+                      (@folio_canonico <> '' AND UPPER(TRIM(folio)) = @folio_canonico)
+                      OR (@patron_sufijo <> '' AND UPPER(TRIM(folio)) ~ @patron_sufijo)
+                  )
+                ORDER BY id_solicitud DESC
+                LIMIT 1;", conexion))
+            {
+                cmdSol.Parameters.AddWithValue("folio_canonico", folioCanonico ?? "");
+                cmdSol.Parameters.AddWithValue("patron_sufijo", patronSufijo);
+
+                using var lectorSol = cmdSol.ExecuteReader();
+                if (lectorSol.Read())
+                {
+                    string folioSol = lectorSol.GetString(0).Trim().ToUpperInvariant();
+                    string? tipoEquipo = lectorSol.IsDBNull(1) ? null : lectorSol.GetString(1).Trim();
+                    string? sector = lectorSol.IsDBNull(2) ? null : lectorSol.GetString(2).Trim();
+                    string estadoSol = lectorSol.GetString(3).Trim().ToUpperInvariant();
+
+                    string equipoMostrar = !string.IsNullOrWhiteSpace(tipoEquipo)
+                        ? tipoEquipo
+                        : (!string.IsNullOrWhiteSpace(sector)
+                            ? $"Equipo en acero inoxidable ({sector})"
+                            : "Equipo de proceso en acero inoxidable");
+
+                    if (estadoSol == "RECHAZADA")
+                    {
+                        return new SeguimientoPublicoProyectoDTO
+                        {
+                            Folio = folioSol,
+                            NombreProyecto = equipoMostrar,
+                            EstadoSeguimiento = "RECHAZADA",
+                            EtapaFabricacion = "RECHAZADA",
+                            FechaCompromisoEntrega = null
+                        };
+                    }
+
+                    if (estadoSol == "APROBADA")
+                    {
+                        return new SeguimientoPublicoProyectoDTO
+                        {
+                            Folio = folioSol,
+                            NombreProyecto = equipoMostrar,
+                            EstadoSeguimiento = "APROBADO",
+                            EtapaFabricacion = "Aprobado / Anticipo Recibido",
+                            FechaCompromisoEntrega = null
+                        };
+                    }
+
+                    return new SeguimientoPublicoProyectoDTO
+                    {
+                        Folio = folioSol,
+                        NombreProyecto = equipoMostrar,
+                        EstadoSeguimiento = "PENDIENTE",
+                        EtapaFabricacion = "PENDIENTE",
+                        FechaCompromisoEntrega = null
+                    };
+                }
+            }
+
+            return null;
         }
 
         private static ProyectoVenta Mapear(NpgsqlDataReader lector)
@@ -841,12 +1156,17 @@ namespace LuxmanErp.Services
             int numFolio = lector.IsDBNull(1) ? idProy : lector.GetInt32(1);
             if (numFolio <= 0) numFolio = idProy;
             DateTime fechaCreacion = lector.IsDBNull(16) ? DateTime.Now : lector.GetDateTime(16);
+            string? folioGuardado = lector.FieldCount > 30 && !lector.IsDBNull(30)
+                ? lector.GetString(30).Trim()
+                : null;
 
             return new ProyectoVenta
             {
                 IdProyecto = idProy,
                 NumeroFolio = numFolio,
-                CodigoFolio = FormatearCodigoFolio(numFolio, fechaCreacion),
+                CodigoFolio = !string.IsNullOrWhiteSpace(folioGuardado)
+                    ? folioGuardado.ToUpperInvariant()
+                    : FormatearCodigoFolio(numFolio, fechaCreacion),
                 IdCliente = lector.IsDBNull(2) ? null : lector.GetInt32(2),
                 NombreCliente = lector.IsDBNull(3) ? null : lector.GetString(3),
                 IdSolicitud = lector.IsDBNull(4) ? null : lector.GetInt32(4),

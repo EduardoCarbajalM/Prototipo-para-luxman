@@ -188,6 +188,9 @@ namespace LuxmanErp.Models
         [JsonPropertyName("nombre_proyecto")]
         public string NombreProyecto { get; set; } = "";
 
+        [JsonPropertyName("estado_seguimiento")]
+        public string EstadoSeguimiento { get; set; } = "APROBADO";
+
         [JsonPropertyName("etapa_fabricacion")]
         public string EtapaFabricacion { get; set; } = "";
 

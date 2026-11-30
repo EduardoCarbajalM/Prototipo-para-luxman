@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   CheckCircle2,
   AlertTriangle,
+  XCircle,
   Loader2,
   Mail,
   Phone,
@@ -389,6 +390,7 @@ function VentanaAsistenteBlanca({
   estadoEnvio,
   errorEnvio,
   idSolicitudCreada,
+  folioCreado,
   alEnviarSolicitud,
   alReiniciar,
   compacto = false,
@@ -462,8 +464,9 @@ function VentanaAsistenteBlanca({
     setPaso(4);
   };
 
+  const etiquetaReferencia = folioCreado || (idSolicitudCreada ? `#${idSolicitudCreada}` : '');
   const lineasWhatsapp = [
-    `Hola Ing. Raúl, registré la solicitud #${idSolicitudCreada || ''} en Equipos Inoxidables Luxman:`,
+    `Hola Ing. Raúl, registré la solicitud ${etiquetaReferencia} en Equipos Inoxidables Luxman:`,
     `- Sector: ${datosChat.sector}`,
     `- Equipo: ${datosChat.tipo_equipo}`,
     `- Capacidad: ${datosChat.capacidad_litros}`,
@@ -631,60 +634,78 @@ function VentanaAsistenteBlanca({
           </div>
 
           {estadoEnvio === 'exito' ? (
-            <div className="lx-chat-success">
-              <div className="lx-chat-success-head">
-                <CheckCircle2 size={20} />
-                <span>Solicitud #{idSolicitudCreada} registrada correctamente</span>
+            <div className="lx-chat-success-wrap">
+              <div className="lx-chat-success">
+                <div className="lx-chat-success-head">
+                  <div className="lx-chat-success-title">
+                    <CheckCircle2 size={20} className="lx-chat-success-icon" />
+                    <span>Solicitud registrada correctamente</span>
+                  </div>
+                  {etiquetaReferencia && (
+                    <span className="lx-chat-folio-badge">{etiquetaReferencia}</span>
+                  )}
+                </div>
+
+                <div className="lx-chat-success-table">
+                  {folioCreado && (
+                    <div>
+                      <span>Folio de seguimiento</span>
+                      <strong className="lx-chat-folio-inline">{folioCreado}</strong>
+                    </div>
+                  )}
+                  <div>
+                    <span>Contacto</span>
+                    <strong>
+                      {datosChat.nombre}
+                      {datosChat.empresa ? ` — ${datosChat.empresa}` : ''}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Requerimiento</span>
+                    <strong>
+                      {datosChat.sector} · {datosChat.tipo_equipo} ({datosChat.capacidad_litros})
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Fondo / Proceso</span>
+                    <strong>
+                      Fondo {datosChat.tipo_fondo}
+                      {resumenGuiadoPaso3 ? ` · ${resumenGuiadoPaso3}` : ''}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Datos de respuesta</span>
+                    <strong>
+                      +52 {datosChat.telefono} · {datosChat.correo}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="lx-chat-actions-end">
+                  <a
+                    href={`https://wa.me/${DATOS_CONTACTO.whatsapp_numero}?text=${textoWhatsapp}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="lx-btn-whatsapp"
+                  >
+                    <Phone size={15} />
+                    <span>Abrir WhatsApp directo</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={alReiniciar}
+                    className="lx-btn-outline-lightmode"
+                  >
+                    <RotateCcw size={14} />
+                    <span>Nueva solicitud</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="lx-chat-success-table">
-                <div>
-                  <span>Contacto</span>
-                  <strong>
-                    {datosChat.nombre}
-                    {datosChat.empresa ? ` — ${datosChat.empresa}` : ''}
-                  </strong>
-                </div>
-                <div>
-                  <span>Requerimiento</span>
-                  <strong>
-                    {datosChat.sector} · {datosChat.tipo_equipo} ({datosChat.capacidad_litros})
-                  </strong>
-                </div>
-                <div>
-                  <span>Fondo / Proceso</span>
-                  <strong>
-                    Fondo {datosChat.tipo_fondo}
-                    {resumenGuiadoPaso3 ? ` · ${resumenGuiadoPaso3}` : ''}
-                  </strong>
-                </div>
-                <div>
-                  <span>Datos de respuesta</span>
-                  <strong>
-                    +52 {datosChat.telefono} · {datosChat.correo}
-                  </strong>
-                </div>
-              </div>
-
-              <div className="lx-chat-actions-end">
-                <a
-                  href={`https://wa.me/${DATOS_CONTACTO.whatsapp_numero}?text=${textoWhatsapp}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="lx-btn-whatsapp"
-                >
-                  <Phone size={15} />
-                  <span>Abrir WhatsApp directo</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={alReiniciar}
-                  className="lx-btn-outline-lightmode"
-                >
-                  <RotateCcw size={14} />
-                  <span>Nueva solicitud</span>
-                </button>
-              </div>
+              <p className="lx-chat-success-bottom-note">
+                Gracias por enviar tu solicitud, nuestro equipo se pondrá en contacto contigo vía
+                correo electrónico o, si lo deseas, puedes ponerte en contacto vía WhatsApp.
+              </p>
             </div>
           ) : (
             <>
@@ -1064,6 +1085,7 @@ function LandingPage() {
   const [estadoEnvioChat, setEstadoEnvioChat] = useState('inicial');
   const [errorEnvioChat, setErrorEnvioChat] = useState('');
   const [idSolicitudCreada, setIdSolicitudCreada] = useState(null);
+  const [folioCreado, setFolioCreado] = useState('');
 
   // Estado del Seguimiento por Folio
   const [folioBusqueda, setFolioBusqueda] = useState('');
@@ -1144,6 +1166,7 @@ function LandingPage() {
     if (estadoEnvioChat === 'exito') {
       setEstadoEnvioChat('inicial');
       setIdSolicitudCreada(null);
+      setFolioCreado('');
     }
 
     setDatosChat((prev) => ({
@@ -1172,6 +1195,7 @@ function LandingPage() {
     setEstadoEnvioChat('inicial');
     setErrorEnvioChat('');
     setIdSolicitudCreada(null);
+    setFolioCreado('');
     setDatosChat({
       sector: '',
       tipo_equipo: '',
@@ -1246,6 +1270,7 @@ function LandingPage() {
 
       const data = await respuesta.json();
       setIdSolicitudCreada(data.id_solicitud);
+      setFolioCreado(data.folio || '');
       setEstadoEnvioChat('exito');
     } catch (err) {
       setErrorEnvioChat(
@@ -1272,7 +1297,7 @@ function LandingPage() {
       const respuesta = await fetch(`${URL_SEGUIMIENTO}/${encodeURIComponent(limpio)}`);
       if (respuesta.status === 404) {
         setResultadoRastreo(null);
-        setErrorRastreo('No se encontró ningún pedido activo con ese folio.');
+        setErrorRastreo('No se encontró ninguna solicitud ni pedido registrado con ese folio.');
         return;
       }
       if (!respuesta.ok) {
@@ -1289,9 +1314,16 @@ function LandingPage() {
     }
   };
 
+  const estadoRastreo = resultadoRastreo
+    ? (resultadoRastreo.estado_seguimiento || resultadoRastreo.etapa_fabricacion || '')
+        .trim()
+        .toUpperCase()
+    : '';
+  const esRastreoPendiente = estadoRastreo === 'PENDIENTE';
+  const esRastreoRechazado = estadoRastreo === 'RECHAZADA' || estadoRastreo === 'RECHAZADO';
   const indiceEtapaRastreo = resultadoRastreo
-    ? ETAPAS_RASTREO.indexOf(resultadoRastreo.etapa_fabricacion)
-    : -1;
+    ? Math.max(0, ETAPAS_RASTREO.indexOf(resultadoRastreo.etapa_fabricacion))
+    : 0;
 
   const claseCantidadShowcase =
     imagenesCategoria.length === 1
@@ -1742,6 +1774,7 @@ function LandingPage() {
               estadoEnvio={estadoEnvioChat}
               errorEnvio={errorEnvioChat}
               idSolicitudCreada={idSolicitudCreada}
+              folioCreado={folioCreado}
               alEnviarSolicitud={enviarSolicitudChatbot}
               alReiniciar={reiniciarChatbot}
             />
@@ -1795,21 +1828,32 @@ function LandingPage() {
                     <span className="lx-tracking-folio">{resultadoRastreo.folio}</span>
                     <h3 className="lx-tracking-project mb-0">{resultadoRastreo.nombre_proyecto}</h3>
                   </div>
-                  <div className="lx-tracking-date">
-                    <span className="lx-meta-heading d-block">Fecha compromiso de entrega</span>
-                    <strong className="d-inline-flex align-items-center gap-1">
-                      <Calendar size={15} />
-                      <span>{formatearFechaLargaMx(resultadoRastreo.fecha_compromiso_entrega)}</span>
-                    </strong>
-                  </div>
+
+                  {!esRastreoPendiente && !esRastreoRechazado && (
+                    <div className="lx-tracking-date">
+                      <span className="lx-meta-heading d-block">Fecha compromiso de entrega</span>
+                      <strong className="d-inline-flex align-items-center gap-1">
+                        <Calendar size={15} />
+                        <span>
+                          {formatearFechaLargaMx(resultadoRastreo.fecha_compromiso_entrega)}
+                        </span>
+                      </strong>
+                    </div>
+                  )}
                 </div>
 
-                {indiceEtapaRastreo < 0 ? (
-                  <div className="lx-tracking-pending-note">
-                    <Clock size={17} className="flex-shrink-0" />
+                {esRastreoPendiente ? (
+                  <div className="lx-tracking-status-box pendiente">
+                    <Clock size={18} className="flex-shrink-0" />
                     <span>
-                      Estado actual: <strong>{resultadoRastreo.etapa_fabricacion}</strong> (en revisión previa a fabricación).
+                      Solicitud pendiente — Por favor espere, nuestro equipo se pondrá en contacto
+                      contigo.
                     </span>
+                  </div>
+                ) : esRastreoRechazado ? (
+                  <div className="lx-tracking-status-box rechazada">
+                    <XCircle size={18} className="flex-shrink-0" />
+                    <span>Solicitud rechazada</span>
                   </div>
                 ) : (
                   <div className="lx-horizontal-stepper">
@@ -2061,6 +2105,7 @@ function LandingPage() {
               estadoEnvio={estadoEnvioChat}
               errorEnvio={errorEnvioChat}
               idSolicitudCreada={idSolicitudCreada}
+              folioCreado={folioCreado}
               alEnviarSolicitud={enviarSolicitudChatbot}
               alReiniciar={reiniciarChatbot}
               compacto

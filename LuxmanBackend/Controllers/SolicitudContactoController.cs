@@ -12,6 +12,9 @@ namespace LuxmanErp.Controllers
     {
         [JsonPropertyName("id_solicitud")]
         public int IdSolicitud { get; set; }
+
+        [JsonPropertyName("folio")]
+        public string Folio { get; set; } = "";
     }
 
     public class RespuestaCorreoEnviadoDTO
@@ -279,12 +282,20 @@ namespace LuxmanErp.Controllers
 
             try
             {
-                int id = servicio.Guardar(datos);
+                var (id, folio) = servicio.Guardar(datos);
 
-                // disparo asincrono no bloqueante: nunca retrasa ni hace fallar el guardado en PostgreSQL
-                _ = Task.Run(() => notificadorCorreo.EnviarNotificacionNuevaSolicitudAsync(id, datos));
+                // disparo asincrono no bloqueante: envia confirmacion al cliente + aviso interno sin retrasar el guardado
+                _ = Task.Run(async () =>
+                {
+                    await notificadorCorreo.EnviarConfirmacionSolicitudClienteAsync(id, folio, datos);
+                    await notificadorCorreo.EnviarNotificacionNuevaSolicitudAsync(id, folio, datos);
+                });
 
-                return Ok(new RespuestaSolicitudCreadaDTO { IdSolicitud = id });
+                return Ok(new RespuestaSolicitudCreadaDTO
+                {
+                    IdSolicitud = id,
+                    Folio = folio
+                });
             }
             catch (Exception)
             {

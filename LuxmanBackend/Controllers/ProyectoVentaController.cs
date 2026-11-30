@@ -46,7 +46,7 @@ namespace LuxmanErp.Controllers
             }
         }
 
-        // endpoint publico sin autenticacion (solo expone folio, proyecto, etapa y fecha estimada)
+        // endpoint publico sin autenticacion (consulta por folio en proyectos_venta y solicitudes_contacto)
         [HttpGet("seguimiento/{folio}")]
         public IActionResult SeguimientoPublico(string folio)
         {
@@ -54,7 +54,7 @@ namespace LuxmanErp.Controllers
             {
                 var info = servicioProyectos.ObtenerSeguimientoPublico(folio);
                 if (info == null)
-                    return NotFound("No se encontró ningún proyecto activo con ese folio.");
+                    return NotFound("No se encontró ninguna solicitud ni pedido registrado con ese folio.");
                 return Ok(info);
             }
             catch (Exception)

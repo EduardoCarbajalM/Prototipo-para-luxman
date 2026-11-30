@@ -8,7 +8,7 @@ using LuxmanErp.Models;
 
 namespace LuxmanErp.Services
 {
-    // gestiona en postgres las solicitudes de prospeccion y su flujo comercial (PENDIENTE, APROBADA, RECHAZADA)
+    // gestiona en postgres las solicitudes de prospeccion, su folio unico LUX-YYYY-NNN y su flujo comercial
     public class SolicitudContactoService
     {
         private readonly string cadenaConexion;
@@ -20,7 +20,8 @@ namespace LuxmanErp.Services
                 ?? throw new InvalidOperationException("No se encontro la cadena de conexion en el appsettings.");
         }
 
-        public int Guardar(SolicitudContactoDTO datos)
+        // genera el siguiente folio consecutivo LUX-YYYY-NNN sin duplicados entre proyectos_venta y solicitudes_contacto
+        public (int IdSolicitud, string Folio) Guardar(SolicitudContactoDTO datos)
         {
             using var conexion = new NpgsqlConnection(cadenaConexion);
             conexion.Open();
@@ -30,15 +31,24 @@ namespace LuxmanErp.Services
                 ? null
                 : ClienteService.NormalizarSector(datos.Sector);
 
+            DateTime ahora = MemebretePdfService.AhoraMexico();
+
+            using var transaccion = conexion.BeginTransaction();
+            var (_, folioGenerado) = ProyectoVentaService.ObtenerSiguienteFolioConsecutivoGlobal(
+                conexion,
+                ahora,
+                transaccion);
+
             using var comando = new NpgsqlCommand(@"
                 INSERT INTO solicitudes_contacto (
-                    nombre, empresa, correo, telefono, sector, tipo_equipo, mensaje, estado_solicitud, atendida
+                    folio, nombre, empresa, correo, telefono, sector, tipo_equipo, mensaje, estado_solicitud, atendida, fecha_creacion
                 )
                 VALUES (
-                    @nombre, @empresa, @correo, @telefono, @sector, @tipo_equipo, @mensaje, 'PENDIENTE', FALSE
+                    @folio, @nombre, @empresa, @correo, @telefono, @sector, @tipo_equipo, @mensaje, 'PENDIENTE', FALSE, @fecha_creacion
                 )
-                RETURNING id_solicitud;", conexion);
+                RETURNING id_solicitud;", conexion, transaccion);
 
+            comando.Parameters.AddWithValue("folio", folioGenerado);
             comando.Parameters.AddWithValue("nombre", datos.Nombre!.Trim());
             comando.Parameters.AddWithValue("empresa", (object?)datos.Empresa?.Trim() ?? DBNull.Value);
             comando.Parameters.AddWithValue("correo", datos.Correo!.Trim());
@@ -46,18 +56,42 @@ namespace LuxmanErp.Services
             comando.Parameters.AddWithValue("sector", (object?)sectorNormalizado ?? DBNull.Value);
             comando.Parameters.AddWithValue("tipo_equipo", (object?)datos.TipoEquipo?.Trim() ?? DBNull.Value);
             comando.Parameters.AddWithValue("mensaje", (object?)datos.Mensaje?.Trim() ?? DBNull.Value);
+            comando.Parameters.AddWithValue("fecha_creacion", ahora);
 
-            return (int)comando.ExecuteScalar()!;
+            int idCreado = (int)comando.ExecuteScalar()!;
+            transaccion.Commit();
+
+            return (idCreado, folioGenerado);
         }
 
         private static void AsegurarTabla(NpgsqlConnection conexion)
         {
+            using (var asegurarColumna = new NpgsqlCommand(@"
+                CREATE TABLE IF NOT EXISTS solicitudes_contacto (
+                    id_solicitud     SERIAL PRIMARY KEY,
+                    folio            VARCHAR(30),
+                    nombre           VARCHAR(150) NOT NULL,
+                    empresa          VARCHAR(150),
+                    correo           VARCHAR(150) NOT NULL,
+                    telefono         VARCHAR(30) NOT NULL,
+                    sector           VARCHAR(60),
+                    tipo_equipo      VARCHAR(100),
+                    mensaje          TEXT,
+                    estado_solicitud VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
+                    atendida         BOOLEAN DEFAULT FALSE,
+                    fecha_creacion   TIMESTAMP DEFAULT NOW()
+                );
+
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS folio VARCHAR(30);
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS sector VARCHAR(60);
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS estado_solicitud VARCHAR(20) DEFAULT 'PENDIENTE';", conexion))
+            {
+                asegurarColumna.ExecuteNonQuery();
+            }
+
             ProyectoVentaService.AsegurarTabla(conexion);
 
             using var migrar = new NpgsqlCommand(@"
-                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS sector VARCHAR(60);
-                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS estado_solicitud VARCHAR(20) DEFAULT 'PENDIENTE';
-
                 UPDATE solicitudes_contacto sc
                 SET estado_solicitud = 'APROBADA',
                     atendida = TRUE
@@ -79,11 +113,12 @@ namespace LuxmanErp.Services
             SELECT sc.id_solicitud, sc.nombre, sc.empresa, sc.correo, sc.telefono,
                    sc.sector, sc.tipo_equipo, sc.mensaje, sc.atendida, sc.fecha_creacion,
                    COALESCE(NULLIF(TRIM(sc.estado_solicitud), ''),
-                            CASE WHEN COALESCE(sc.atendida, FALSE) THEN 'APROBADA' ELSE 'PENDIENTE' END) AS estado_norm,
-                   pv.id_proyecto, pv.numero_folio, pv.fecha_creacion AS fecha_proy
+                            CASE WHEN COALESCE(atendida, FALSE) THEN 'APROBADA' ELSE 'PENDIENTE' END) AS estado_norm,
+                   pv.id_proyecto, pv.numero_folio, pv.fecha_creacion AS fecha_proy,
+                   sc.folio, pv.folio AS folio_proy_exacto
             FROM solicitudes_contacto sc
             LEFT JOIN LATERAL (
-                SELECT p.id_proyecto, p.numero_folio, p.fecha_creacion
+                SELECT p.id_proyecto, p.numero_folio, p.fecha_creacion, p.folio
                 FROM proyectos_venta p
                 WHERE p.id_solicitud = sc.id_solicitud
                   AND NOT COALESCE(p.eliminado, FALSE)
@@ -264,14 +299,33 @@ namespace LuxmanErp.Services
 
         private static SolicitudContacto Mapear(NpgsqlDataReader lector)
         {
+            int idSol = lector.GetInt32(0);
+            DateTime fechaSol = lector.GetDateTime(9);
+
+            string? folioSolicitud = !lector.IsDBNull(14) ? lector.GetString(14).Trim() : null;
+            string? folioProyExacto = !lector.IsDBNull(15) ? lector.GetString(15).Trim() : null;
+
             string? folioProy = null;
             int? idProy = lector.IsDBNull(11) ? null : lector.GetInt32(11);
             if (idProy.HasValue)
             {
-                int numFolio = lector.IsDBNull(12) ? idProy.Value : lector.GetInt32(12);
-                DateTime fechaProy = lector.IsDBNull(13) ? DateTime.Now : lector.GetDateTime(13);
-                folioProy = ProyectoVentaService.FormatearCodigoFolio(numFolio, fechaProy);
+                if (!string.IsNullOrWhiteSpace(folioProyExacto))
+                {
+                    folioProy = folioProyExacto.ToUpperInvariant();
+                }
+                else
+                {
+                    int numFolio = lector.IsDBNull(12) ? idProy.Value : lector.GetInt32(12);
+                    DateTime fechaProy = lector.IsDBNull(13) ? fechaSol : lector.GetDateTime(13);
+                    folioProy = ProyectoVentaService.FormatearCodigoFolio(numFolio, fechaProy);
+                }
             }
+
+            string folioUnificado = !string.IsNullOrWhiteSpace(folioSolicitud)
+                ? folioSolicitud.ToUpperInvariant()
+                : (!string.IsNullOrWhiteSpace(folioProy)
+                    ? folioProy!
+                    : ProyectoVentaService.FormatearCodigoFolio(idSol, fechaSol));
 
             string estado = lector.IsDBNull(10) ? "PENDIENTE" : lector.GetString(10);
             if (idProy.HasValue && estado == "PENDIENTE")
@@ -281,7 +335,8 @@ namespace LuxmanErp.Services
 
             return new SolicitudContacto
             {
-                IdSolicitud = lector.GetInt32(0),
+                IdSolicitud = idSol,
+                Folio = folioUnificado,
                 Nombre = lector.GetString(1),
                 Empresa = lector.IsDBNull(2) ? null : lector.GetString(2),
                 Correo = lector.GetString(3),
@@ -290,10 +345,10 @@ namespace LuxmanErp.Services
                 TipoEquipo = lector.IsDBNull(6) ? null : lector.GetString(6),
                 Mensaje = lector.IsDBNull(7) ? null : lector.GetString(7),
                 Atendida = !lector.IsDBNull(8) && lector.GetBoolean(8),
-                FechaCreacion = lector.GetDateTime(9),
+                FechaCreacion = fechaSol,
                 EstadoSolicitud = estado,
                 IdProyecto = idProy,
-                FolioProyecto = folioProy
+                FolioProyecto = folioProy ?? folioUnificado
             };
         }
     }

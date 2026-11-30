@@ -612,7 +612,10 @@ function SolicitudesClientes({ alSesionExpirada }) {
       const data = await respuesta.json();
       const solicitudActualizada = data.solicitud;
       const folioAsignado =
-        solicitudActualizada?.folio_proyecto || data.proyecto?.codigo_folio || '';
+        solicitudActualizada?.folio ||
+        solicitudActualizada?.folio_proyecto ||
+        data.proyecto?.codigo_folio ||
+        '';
 
       setSolicitudes((prev) =>
         prev.map((item) =>
@@ -810,6 +813,7 @@ function SolicitudesClientes({ alSesionExpirada }) {
           <table className="table table-hover align-middle mb-0 small">
             <thead className="table-dark">
               <tr>
+                <th>Folio</th>
                 <th>Fecha</th>
                 <th>Nombre</th>
                 <th>Empresa</th>
@@ -823,7 +827,7 @@ function SolicitudesClientes({ alSesionExpirada }) {
             <tbody>
               {cargando && (
                 <tr>
-                  <td colSpan="8" className="text-center text-secondary py-4">
+                  <td colSpan="9" className="text-center text-secondary py-4">
                     Cargando solicitudes...
                   </td>
                 </tr>
@@ -831,8 +835,16 @@ function SolicitudesClientes({ alSesionExpirada }) {
               {!cargando &&
                 visibles.map((s) => {
                   const estado = obtenerEstadoSolicitud(s);
+                  const folioFila = s.folio || s.folio_proyecto || '';
                   return (
                     <tr key={s.id_solicitud}>
+                      <td className="text-nowrap">
+                        {folioFila ? (
+                          <span className="badge text-bg-dark font-monospace">{folioFila}</span>
+                        ) : (
+                          <span className="text-secondary">#{s.id_solicitud}</span>
+                        )}
+                      </td>
                       <td className="text-nowrap">
                         {new Date(
                           s.fecha_creacion?.endsWith('Z')
@@ -864,14 +876,7 @@ function SolicitudesClientes({ alSesionExpirada }) {
                       </td>
                       <td className="text-nowrap">
                         {estado === 'APROBADA' && (
-                          <div className="d-flex flex-column align-items-start gap-1">
-                            <span className="badge text-bg-success">Aprobada</span>
-                            {s.folio_proyecto && (
-                              <span className="badge text-bg-dark font-monospace">
-                                {s.folio_proyecto}
-                              </span>
-                            )}
-                          </div>
+                          <span className="badge text-bg-success">Aprobada</span>
                         )}
                         {estado === 'RECHAZADA' && (
                           <span className="badge text-bg-danger">Rechazada</span>
@@ -886,8 +891,8 @@ function SolicitudesClientes({ alSesionExpirada }) {
                             type="button"
                             onClick={() =>
                               abrirModalRedactarCorreo(s, {
-                                precargarFolio: estado === 'APROBADA' && Boolean(s.folio_proyecto),
-                                folio: s.folio_proyecto,
+                                precargarFolio: estado === 'APROBADA' && Boolean(folioFila),
+                                folio: folioFila,
                                 motivoRechazo: estado === 'RECHAZADA',
                               })
                             }
@@ -895,7 +900,7 @@ function SolicitudesClientes({ alSesionExpirada }) {
                           >
                             <Mail size={14} />
                             <span>
-                              {estado === 'APROBADA' && s.folio_proyecto
+                              {estado === 'APROBADA' && folioFila
                                 ? 'Redactar correo (Folio)'
                                 : 'Redactar correo'}
                             </span>
@@ -929,7 +934,7 @@ function SolicitudesClientes({ alSesionExpirada }) {
                 })}
               {!cargando && visibles.length === 0 && (
                 <tr>
-                  <td colSpan="8" className="text-center text-secondary py-4">
+                  <td colSpan="9" className="text-center text-secondary py-4">
                     No hay solicitudes registradas en este filtro.
                   </td>
                 </tr>
@@ -1085,10 +1090,10 @@ function SolicitudesClientes({ alSesionExpirada }) {
                 <div>
                   <h5 className="modal-title fw-bold mb-0 d-flex align-items-center gap-2">
                     <CheckCircle2 size={18} />
-                    <span>Aprobar Solicitud y Generar Folio</span>
+                    <span>Aprobar Solicitud Comercial</span>
                   </h5>
                   <small className="text-white-50">
-                    Crea el pedido en Ventas y Proyectos y habilita su rastreo público
+                    Conserva su folio único en Ventas y Proyectos e inicia la etapa 1 de fabricación
                   </small>
                 </div>
                 <button
@@ -1101,6 +1106,14 @@ function SolicitudesClientes({ alSesionExpirada }) {
 
               <div className="modal-body p-4 small">
                 <div className="p-2 px-3 rounded bg-light border mb-3">
+                  {(modalAprobar.solicitud.folio || modalAprobar.solicitud.folio_proyecto) && (
+                    <div className="mb-1">
+                      <strong>Folio único a conservar:</strong>{' '}
+                      <span className="badge text-bg-dark font-monospace">
+                        {modalAprobar.solicitud.folio || modalAprobar.solicitud.folio_proyecto}
+                      </span>
+                    </div>
+                  )}
                   <div>
                     <strong>Cliente:</strong>{' '}
                     {modalAprobar.solicitud.empresa || modalAprobar.solicitud.nombre}
@@ -1217,12 +1230,12 @@ function SolicitudesClientes({ alSesionExpirada }) {
                   {procesandoAprobacion ? (
                     <>
                       <Loader2 size={15} className="mb-spinner" />
-                      <span>Generando folio...</span>
+                      <span>Aprobando solicitud...</span>
                     </>
                   ) : (
                     <>
                       <CheckCircle2 size={15} />
-                      <span>Confirmar y Generar Folio</span>
+                      <span>Confirmar Aprobación</span>
                     </>
                   )}
                 </button>

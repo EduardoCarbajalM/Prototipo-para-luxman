@@ -3,11 +3,14 @@ using System.Text.Json.Serialization;
 
 namespace LuxmanErp.Models
 {
-    // registro guardado en la tabla solicitudes_contacto
+    // registro guardado en la tabla solicitudes_contacto con su folio unico LUX-YYYY-NNN
     public class SolicitudContacto
     {
         [JsonPropertyName("id_solicitud")]
         public int IdSolicitud { get; set; }
+
+        [JsonPropertyName("folio")]
+        public string Folio { get; set; } = "";
 
         [JsonPropertyName("nombre")]
         public string Nombre { get; set; } = "";
@@ -94,7 +97,7 @@ namespace LuxmanErp.Models
         public string? Cuerpo { get; set; }
     }
 
-    // parametros opcionales al aprobar una solicitud y generar su proyecto con folio LUX-YYYY-XXX
+    // parametros opcionales al aprobar una solicitud conservando su folio LUX-YYYY-NNN
     public class AprobarSolicitudDTO
     {
         [JsonPropertyName("nombre_proyecto")]
@@ -117,7 +120,7 @@ namespace LuxmanErp.Models
         public string? EstadoSolicitud { get; set; }
     }
 
-    // respuesta al aprobar una solicitud con el proyecto y su folio asignado
+    // respuesta al aprobar una solicitud con el proyecto y su folio conservado
     public class RespuestaAprobacionSolicitudDTO
     {
         [JsonPropertyName("solicitud")]
