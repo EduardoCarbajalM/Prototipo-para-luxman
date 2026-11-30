@@ -116,11 +116,13 @@ namespace LuxmanErp.Services
         }
 
         // envia un correo profesional HTML redactado por el Ing. Raul directamente al cliente de una solicitud,
-        // agregando automaticamente la firma institucional de Equipos Inoxidables Luxman
+        // adjuntando los bytes reales del PDF de cotizacion y la firma institucional de Equipos Inoxidables Luxman
         public async Task EnviarCorreoClienteSolicitudAsync(
             SolicitudContacto solicitud,
             string asunto,
-            string cuerpoRedactado)
+            string cuerpoRedactado,
+            byte[] adjuntoPdfBytes,
+            string nombreAdjuntoPdf)
         {
             string host = LeerVariable("SMTP_HOST") ?? "smtp.hostinger.com";
             int puerto = int.TryParse(LeerVariable("SMTP_PORT"), out int p) && p > 0 ? p : 465;
@@ -139,25 +141,63 @@ namespace LuxmanErp.Services
                 throw new ArgumentException("La solicitud no cuenta con un correo electrónico válido.");
             }
 
+            if (adjuntoPdfBytes == null || adjuntoPdfBytes.Length == 0)
+            {
+                throw new ArgumentException("Es obligatorio adjuntar los bytes reales del PDF de cotización.");
+            }
+
+            string nombrePdfSeguro = LimpiarNombreArchivoPdf(nombreAdjuntoPdf, solicitud.Folio);
             string asuntoLimpio = asunto.Trim();
             string cuerpoHtml = ConstruirHtmlCorreoCliente(solicitud, asuntoLimpio, cuerpoRedactado);
 
             if (puerto == 465)
             {
                 await EnviarPorSslImplicito465Async(
-                    host, puerto, usuario, contrasena, destinoCliente, asuntoLimpio, cuerpoHtml);
+                    host, puerto, usuario, contrasena, destinoCliente, asuntoLimpio, cuerpoHtml, adjuntoPdfBytes, nombrePdfSeguro);
             }
             else
             {
                 await EnviarPorSmtpEstandarAsync(
-                    host, puerto, usuario, contrasena, destinoCliente, asuntoLimpio, cuerpoHtml);
+                    host, puerto, usuario, contrasena, destinoCliente, asuntoLimpio, cuerpoHtml, adjuntoPdfBytes, nombrePdfSeguro);
             }
 
             Console.WriteLine(
-                $"[SMTP OK] Correo comercial de solicitud #{solicitud.IdSolicitud} enviado a {destinoCliente}.");
+                $"[SMTP OK] Correo comercial con PDF adjunto ({nombrePdfSeguro}) de solicitud #{solicitud.IdSolicitud} enviado a {destinoCliente}.");
         }
 
-        // cliente RFC 5321 sobre SslStream directo para el puerto 465 SSL implicito de Hostinger
+        private static string LimpiarNombreArchivoPdf(string? nombrePropuesto, string? folioRespaldo)
+        {
+            string baseNombre = string.IsNullOrWhiteSpace(nombrePropuesto)
+                ? $"Cotizacion_{folioRespaldo ?? "Luxman"}.pdf"
+                : Path.GetFileName(nombrePropuesto.Trim());
+
+            var sb = new StringBuilder();
+            foreach (char c in baseNombre)
+            {
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')
+                    sb.Append(c);
+                else if (c == ' ')
+                    sb.Append('_');
+            }
+
+            string limpio = sb.ToString().Trim('.');
+            if (string.IsNullOrWhiteSpace(limpio))
+                limpio = $"Cotizacion_{folioRespaldo ?? "Luxman"}.pdf";
+            if (!limpio.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                limpio += ".pdf";
+
+            return limpio;
+        }
+
+        private static string ConvertirABase64ConCrlf(byte[] bytes)
+        {
+            return Convert.ToBase64String(bytes, Base64FormattingOptions.InsertLineBreaks)
+                .Replace("\r\n", "\n")
+                .Replace("\r", "\n")
+                .Replace("\n", "\r\n");
+        }
+
+        // cliente RFC 5321 / MIME multipart/mixed sobre SslStream directo para el puerto 465 SSL implicito de Hostinger
         private static async Task EnviarPorSslImplicito465Async(
             string host,
             int puerto,
@@ -165,9 +205,11 @@ namespace LuxmanErp.Services
             string contrasena,
             string destino,
             string asunto,
-            string cuerpoHtml)
+            string cuerpoHtml,
+            byte[]? adjuntoPdfBytes = null,
+            string? nombreAdjuntoPdf = null)
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             using var clienteTcp = new TcpClient();
             await clienteTcp.ConnectAsync(host, puerto, cts.Token);
 
@@ -206,9 +248,7 @@ namespace LuxmanErp.Services
             await EsperarRespuestaSmtpAsync(lector, 354);
 
             string asuntoCodificado = "=?UTF-8?B?" + Convert.ToBase64String(Encoding.UTF8.GetBytes(asunto)) + "?=";
-            string htmlBase64 = Convert.ToBase64String(
-                Encoding.UTF8.GetBytes(cuerpoHtml),
-                Base64FormattingOptions.InsertLineBreaks);
+            string htmlBase64 = ConvertirABase64ConCrlf(Encoding.UTF8.GetBytes(cuerpoHtml));
 
             var mensajeMime = new StringBuilder();
             mensajeMime.Append($"From: \"Equipos Inoxidables Luxman\" <{usuario}>\r\n");
@@ -217,11 +257,38 @@ namespace LuxmanErp.Services
             mensajeMime.Append($"Date: {DateTimeOffset.UtcNow:R}\r\n");
             mensajeMime.Append($"Message-ID: <{Guid.NewGuid():N}@luxman.tech>\r\n");
             mensajeMime.Append("MIME-Version: 1.0\r\n");
-            mensajeMime.Append("Content-Type: text/html; charset=UTF-8\r\n");
-            mensajeMime.Append("Content-Transfer-Encoding: base64\r\n");
-            mensajeMime.Append("\r\n");
-            mensajeMime.Append(htmlBase64);
-            mensajeMime.Append("\r\n.");
+
+            if (adjuntoPdfBytes != null && adjuntoPdfBytes.Length > 0)
+            {
+                string frontera = $"====LuxmanMime_{Guid.NewGuid():N}====";
+                string nombrePdf = LimpiarNombreArchivoPdf(nombreAdjuntoPdf, null);
+                string pdfBase64 = ConvertirABase64ConCrlf(adjuntoPdfBytes);
+
+                mensajeMime.Append($"Content-Type: multipart/mixed; boundary=\"{frontera}\"\r\n");
+                mensajeMime.Append("\r\n");
+                mensajeMime.Append($"--{frontera}\r\n");
+                mensajeMime.Append("Content-Type: text/html; charset=UTF-8\r\n");
+                mensajeMime.Append("Content-Transfer-Encoding: base64\r\n");
+                mensajeMime.Append("\r\n");
+                mensajeMime.Append(htmlBase64);
+                mensajeMime.Append("\r\n");
+                mensajeMime.Append($"--{frontera}\r\n");
+                mensajeMime.Append($"Content-Type: application/pdf; name=\"{nombrePdf}\"\r\n");
+                mensajeMime.Append($"Content-Disposition: attachment; filename=\"{nombrePdf}\"\r\n");
+                mensajeMime.Append("Content-Transfer-Encoding: base64\r\n");
+                mensajeMime.Append("\r\n");
+                mensajeMime.Append(pdfBase64);
+                mensajeMime.Append("\r\n");
+                mensajeMime.Append($"--{frontera}--\r\n.");
+            }
+            else
+            {
+                mensajeMime.Append("Content-Type: text/html; charset=UTF-8\r\n");
+                mensajeMime.Append("Content-Transfer-Encoding: base64\r\n");
+                mensajeMime.Append("\r\n");
+                mensajeMime.Append(htmlBase64);
+                mensajeMime.Append("\r\n.");
+            }
 
             await escritor.WriteLineAsync(mensajeMime.ToString());
             await EsperarRespuestaSmtpAsync(lector, 250);
@@ -260,7 +327,9 @@ namespace LuxmanErp.Services
             string contrasena,
             string destino,
             string asunto,
-            string cuerpoHtml)
+            string cuerpoHtml,
+            byte[]? adjuntoPdfBytes = null,
+            string? nombreAdjuntoPdf = null)
         {
             using var mensaje = new MailMessage
             {
@@ -273,11 +342,20 @@ namespace LuxmanErp.Services
             };
             mensaje.To.Add(destino);
 
+            using var flujoAdjunto = adjuntoPdfBytes != null && adjuntoPdfBytes.Length > 0
+                ? new MemoryStream(adjuntoPdfBytes)
+                : null;
+            if (flujoAdjunto != null)
+            {
+                string nombrePdf = LimpiarNombreArchivoPdf(nombreAdjuntoPdf, null);
+                mensaje.Attachments.Add(new Attachment(flujoAdjunto, nombrePdf, "application/pdf"));
+            }
+
             using var cliente = new SmtpClient(host, puerto)
             {
                 EnableSsl = puerto == 587 || puerto == 465,
                 Credentials = new NetworkCredential(usuario, contrasena),
-                Timeout = 15000
+                Timeout = 30000
             };
 
             await cliente.SendMailAsync(mensaje);

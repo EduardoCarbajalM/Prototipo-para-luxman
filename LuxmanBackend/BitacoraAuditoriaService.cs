@@ -104,7 +104,7 @@ namespace LuxmanErp.Services
                 }
                 else if (filtroLimpio == "SOLICITUDES")
                 {
-                    sqlWhere = "WHERE accion IN ('APROBACION_SOLICITUD', 'RECHAZO_SOLICITUD')";
+                    sqlWhere = "WHERE accion IN ('ENVIO_COTIZACION', 'APROBACION_SOLICITUD', 'RECHAZO_SOLICITUD')";
                 }
                 else
                 {

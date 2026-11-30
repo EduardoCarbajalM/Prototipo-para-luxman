@@ -36,6 +36,15 @@ namespace LuxmanErp.Models
         [JsonPropertyName("estado_solicitud")]
         public string EstadoSolicitud { get; set; } = "PENDIENTE";
 
+        [JsonPropertyName("correo_cotizacion_enviado")]
+        public bool CorreoCotizacionEnviado { get; set; }
+
+        [JsonPropertyName("fecha_correo_cotizacion")]
+        public DateTimeOffset? FechaCorreoCotizacion { get; set; }
+
+        [JsonPropertyName("id_pdf_cotizacion")]
+        public string? IdPdfCotizacion { get; set; }
+
         [JsonPropertyName("id_proyecto")]
         public int? IdProyecto { get; set; }
 

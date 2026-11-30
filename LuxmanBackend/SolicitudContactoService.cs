@@ -8,7 +8,7 @@ using LuxmanErp.Models;
 
 namespace LuxmanErp.Services
 {
-    // gestiona en postgres las solicitudes de prospeccion, su folio unico LUX-YYYY-NNN y su flujo comercial
+    // gestiona en postgres las solicitudes de prospeccion, su folio unico LUX-YYYY-NNN y la regla de cotizacion PDF previa
     public class SolicitudContactoService
     {
         private readonly string cadenaConexion;
@@ -41,10 +41,12 @@ namespace LuxmanErp.Services
 
             using var comando = new NpgsqlCommand(@"
                 INSERT INTO solicitudes_contacto (
-                    folio, nombre, empresa, correo, telefono, sector, tipo_equipo, mensaje, estado_solicitud, atendida, fecha_creacion
+                    folio, nombre, empresa, correo, telefono, sector, tipo_equipo, mensaje,
+                    estado_solicitud, correo_cotizacion_enviado, atendida, fecha_creacion
                 )
                 VALUES (
-                    @folio, @nombre, @empresa, @correo, @telefono, @sector, @tipo_equipo, @mensaje, 'PENDIENTE', FALSE, @fecha_creacion
+                    @folio, @nombre, @empresa, @correo, @telefono, @sector, @tipo_equipo, @mensaje,
+                    'PENDIENTE', FALSE, FALSE, @fecha_creacion
                 )
                 RETURNING id_solicitud;", conexion, transaccion);
 
@@ -68,23 +70,29 @@ namespace LuxmanErp.Services
         {
             using (var asegurarColumna = new NpgsqlCommand(@"
                 CREATE TABLE IF NOT EXISTS solicitudes_contacto (
-                    id_solicitud     SERIAL PRIMARY KEY,
-                    folio            VARCHAR(30),
-                    nombre           VARCHAR(150) NOT NULL,
-                    empresa          VARCHAR(150),
-                    correo           VARCHAR(150) NOT NULL,
-                    telefono         VARCHAR(30) NOT NULL,
-                    sector           VARCHAR(60),
-                    tipo_equipo      VARCHAR(100),
-                    mensaje          TEXT,
-                    estado_solicitud VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
-                    atendida         BOOLEAN DEFAULT FALSE,
-                    fecha_creacion   TIMESTAMP DEFAULT NOW()
+                    id_solicitud              SERIAL PRIMARY KEY,
+                    folio                     VARCHAR(30),
+                    nombre                    VARCHAR(150) NOT NULL,
+                    empresa                   VARCHAR(150),
+                    correo                    VARCHAR(150) NOT NULL,
+                    telefono                  VARCHAR(30) NOT NULL,
+                    sector                    VARCHAR(60),
+                    tipo_equipo               VARCHAR(100),
+                    mensaje                   TEXT,
+                    estado_solicitud          VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
+                    correo_cotizacion_enviado BOOLEAN NOT NULL DEFAULT FALSE,
+                    fecha_correo_cotizacion   TIMESTAMPTZ,
+                    id_pdf_cotizacion         VARCHAR(64),
+                    atendida                  BOOLEAN DEFAULT FALSE,
+                    fecha_creacion            TIMESTAMP DEFAULT NOW()
                 );
 
                 ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS folio VARCHAR(30);
                 ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS sector VARCHAR(60);
-                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS estado_solicitud VARCHAR(20) DEFAULT 'PENDIENTE';", conexion))
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS estado_solicitud VARCHAR(20) DEFAULT 'PENDIENTE';
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS correo_cotizacion_enviado BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS fecha_correo_cotizacion TIMESTAMPTZ;
+                ALTER TABLE solicitudes_contacto ADD COLUMN IF NOT EXISTS id_pdf_cotizacion VARCHAR(64);", conexion))
             {
                 asegurarColumna.ExecuteNonQuery();
             }
@@ -115,7 +123,10 @@ namespace LuxmanErp.Services
                    COALESCE(NULLIF(TRIM(sc.estado_solicitud), ''),
                             CASE WHEN COALESCE(atendida, FALSE) THEN 'APROBADA' ELSE 'PENDIENTE' END) AS estado_norm,
                    pv.id_proyecto, pv.numero_folio, pv.fecha_creacion AS fecha_proy,
-                   sc.folio, pv.folio AS folio_proy_exacto
+                   sc.folio, pv.folio AS folio_proy_exacto,
+                   COALESCE(sc.correo_cotizacion_enviado, FALSE),
+                   sc.fecha_correo_cotizacion,
+                   sc.id_pdf_cotizacion
             FROM solicitudes_contacto sc
             LEFT JOIN LATERAL (
                 SELECT p.id_proyecto, p.numero_folio, p.fecha_creacion, p.folio
@@ -160,6 +171,29 @@ namespace LuxmanErp.Services
             return lector.Read() ? Mapear(lector) : null;
         }
 
+        // marca que la cotizacion en PDF ya fue enviada por correo SMTP al cliente
+        public SolicitudContacto? RegistrarEnvioCorreoCotizacion(int id_solicitud, string idPdfCotizacion)
+        {
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            using var comando = new NpgsqlCommand(@"
+                UPDATE solicitudes_contacto
+                SET correo_cotizacion_enviado = TRUE,
+                    fecha_correo_cotizacion = NOW(),
+                    id_pdf_cotizacion = @id_pdf
+                WHERE id_solicitud = @id_solicitud;", conexion);
+
+            comando.Parameters.AddWithValue("id_pdf", string.IsNullOrWhiteSpace(idPdfCotizacion) ? DBNull.Value : idPdfCotizacion.Trim());
+            comando.Parameters.AddWithValue("id_solicitud", id_solicitud);
+
+            if (comando.ExecuteNonQuery() == 0)
+                return null;
+
+            return ObtenerPorId(id_solicitud);
+        }
+
         public bool MarcarAtendida(int id_solicitud, bool atendida)
         {
             using var conexion = new NpgsqlConnection(cadenaConexion);
@@ -171,7 +205,7 @@ namespace LuxmanErp.Services
                 SET atendida = @atendida,
                     estado_solicitud = CASE
                         WHEN @atendida = FALSE AND estado_solicitud <> 'APROBADA' THEN 'PENDIENTE'
-                        WHEN @atendida = TRUE AND estado_solicitud = 'PENDIENTE' THEN 'APROBADA'
+                        WHEN @atendida = TRUE AND estado_solicitud = 'PENDIENTE' AND COALESCE(correo_cotizacion_enviado, FALSE) = TRUE THEN 'APROBADA'
                         ELSE estado_solicitud
                     END
                 WHERE id_solicitud = @id_solicitud;", conexion);
@@ -186,6 +220,16 @@ namespace LuxmanErp.Services
             if (estado != "PENDIENTE" && estado != "APROBADA" && estado != "RECHAZADA")
             {
                 throw new ArgumentException("El estado_solicitud debe ser PENDIENTE, APROBADA o RECHAZADA.");
+            }
+
+            if (estado == "APROBADA")
+            {
+                var actual = ObtenerPorId(id_solicitud);
+                if (actual == null) return null;
+                if (!actual.CorreoCotizacionEnviado)
+                {
+                    throw new ArgumentException("Primero debe enviarse el correo con la cotización en PDF al cliente antes de aprobar la solicitud.");
+                }
             }
 
             bool atendida = estado != "PENDIENTE";
@@ -217,6 +261,12 @@ namespace LuxmanErp.Services
         {
             var solicitud = ObtenerPorId(id_solicitud);
             if (solicitud == null) return null;
+
+            if (!solicitud.CorreoCotizacionEnviado)
+            {
+                throw new ArgumentException(
+                    "Primero debe enviarse el correo con la cotización en PDF al cliente antes de aceptar el proyecto.");
+            }
 
             string nombreCliente = !string.IsNullOrWhiteSpace(solicitud.Empresa)
                 ? solicitud.Empresa.Trim()
@@ -304,6 +354,19 @@ namespace LuxmanErp.Services
 
             string? folioSolicitud = !lector.IsDBNull(14) ? lector.GetString(14).Trim() : null;
             string? folioProyExacto = !lector.IsDBNull(15) ? lector.GetString(15).Trim() : null;
+            bool cotizacionEnviada = !lector.IsDBNull(16) && lector.GetBoolean(16);
+
+            DateTimeOffset? fechaCorreoCotizacion = null;
+            if (!lector.IsDBNull(17))
+            {
+                object valorFecha = lector.GetValue(17);
+                if (valorFecha is DateTimeOffset dto)
+                    fechaCorreoCotizacion = dto;
+                else if (valorFecha is DateTime dt)
+                    fechaCorreoCotizacion = new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc));
+            }
+
+            string? idPdfCotizacion = !lector.IsDBNull(18) ? lector.GetString(18).Trim() : null;
 
             string? folioProy = null;
             int? idProy = lector.IsDBNull(11) ? null : lector.GetInt32(11);
@@ -347,6 +410,9 @@ namespace LuxmanErp.Services
                 Atendida = !lector.IsDBNull(8) && lector.GetBoolean(8),
                 FechaCreacion = fechaSol,
                 EstadoSolicitud = estado,
+                CorreoCotizacionEnviado = cotizacionEnviada,
+                FechaCorreoCotizacion = fechaCorreoCotizacion,
+                IdPdfCotizacion = idPdfCotizacion,
                 IdProyecto = idProy,
                 FolioProyecto = folioProy ?? folioUnificado
             };

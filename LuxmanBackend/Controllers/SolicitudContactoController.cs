@@ -1,7 +1,9 @@
 using System;
+using System.IO;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using LuxmanErp.Models;
 using LuxmanErp.Services;
@@ -24,15 +26,24 @@ namespace LuxmanErp.Controllers
 
         [JsonPropertyName("destinatario")]
         public string Destinatario { get; set; } = "";
+
+        [JsonPropertyName("id_pdf_cotizacion")]
+        public string IdPdfCotizacion { get; set; } = "";
+
+        [JsonPropertyName("solicitud")]
+        public SolicitudContacto? Solicitud { get; set; }
     }
 
     [ApiController]
     [Route("api/solicitudes")]
     public class SolicitudContactoController : ControllerBase
     {
+        private const long TamanoMaximoPdfBytes = 12L * 1024L * 1024L; // 12 MB
+
         private readonly SolicitudContactoService servicio;
         private readonly ClienteService clienteService;
         private readonly ProyectoVentaService proyectoService;
+        private readonly MemebreteRepository memebreteRepo;
         private readonly AdminAuthService auth;
         private readonly NotificacionCorreoService notificadorCorreo;
         private readonly BitacoraAuditoriaService bitacora;
@@ -41,6 +52,7 @@ namespace LuxmanErp.Controllers
             SolicitudContactoService servicio,
             ClienteService clienteService,
             ProyectoVentaService proyectoService,
+            MemebreteRepository memebreteRepo,
             AdminAuthService auth,
             NotificacionCorreoService notificadorCorreo,
             BitacoraAuditoriaService bitacora)
@@ -48,6 +60,7 @@ namespace LuxmanErp.Controllers
             this.servicio = servicio;
             this.clienteService = clienteService;
             this.proyectoService = proyectoService;
+            this.memebreteRepo = memebreteRepo;
             this.auth = auth;
             this.notificadorCorreo = notificadorCorreo;
             this.bitacora = bitacora;
@@ -136,7 +149,7 @@ namespace LuxmanErp.Controllers
             }
         }
 
-        // cambia el estado de la solicitud a RECHAZADA
+        // cambia el estado de la solicitud a RECHAZADA (siempre libre sin requerir envio previo de PDF)
         [HttpPatch("{id_solicitud}/rechazar")]
         public IActionResult Rechazar(
             int id_solicitud,
@@ -155,7 +168,7 @@ namespace LuxmanErp.Controllers
                 bitacora.Registrar(
                     rolActor,
                     "RECHAZO_SOLICITUD",
-                    $"Solicitud #{id_solicitud} ({rechazada.Empresa ?? rechazada.Nombre}) marcada como RECHAZADA.");
+                    $"Solicitud {rechazada.Folio} ({rechazada.Empresa ?? rechazada.Nombre}) marcada como RECHAZADA.");
 
                 return Ok(rechazada);
             }
@@ -165,7 +178,7 @@ namespace LuxmanErp.Controllers
             }
         }
 
-        // aprueba la solicitud creando su registro real en Ventas y Proyectos con folio LUX-YYYY-XXX
+        // aprueba la solicitud conservando su folio LUX-YYYY-NNN (exige que correo_cotizacion_enviado sea TRUE)
         [HttpPost("{id_solicitud}/aprobar")]
         public IActionResult Aprobar(
             int id_solicitud,
@@ -177,6 +190,16 @@ namespace LuxmanErp.Controllers
 
             try
             {
+                var solicitudActual = servicio.ObtenerPorId(id_solicitud);
+                if (solicitudActual == null)
+                    return NotFound("No se encontró la solicitud indicada.");
+
+                if (!solicitudActual.CorreoCotizacionEnviado)
+                {
+                    return BadRequest(
+                        "Primero debes enviar al cliente el correo con la cotización en PDF antes de aceptar el proyecto.");
+                }
+
                 var resultado = servicio.AprobarSolicitud(
                     id_solicitud,
                     datos,
@@ -187,8 +210,8 @@ namespace LuxmanErp.Controllers
                     return NotFound("No se encontró la solicitud indicada.");
 
                 string rolActor = auth.ObtenerRolToken(token) ?? AdminAuthService.RolDirector;
-                string folioTexto = !string.IsNullOrWhiteSpace(resultado.Solicitud.FolioProyecto)
-                    ? $" con folio {resultado.Solicitud.FolioProyecto}"
+                string folioTexto = !string.IsNullOrWhiteSpace(resultado.Solicitud.Folio)
+                    ? $" con folio {resultado.Solicitud.Folio}"
                     : "";
 
                 bitacora.Registrar(
@@ -208,24 +231,40 @@ namespace LuxmanErp.Controllers
             }
         }
 
-        // envia un correo profesional HTML al correo del cliente registrado en la solicitud con firma institucional automatica
+        // envia correo HTML al cliente adjuntando obligatoriamente la cotizacion PDF (desde MongoDB o archivo subido)
         [HttpPost("{id}/enviar-correo")]
+        [RequestSizeLimit(15_728_640)]
         public async Task<IActionResult> EnviarCorreoCliente(
             int id,
-            [FromBody] EnviarCorreoSolicitudDTO datos,
+            [FromForm] string? asunto,
+            [FromForm] string? mensaje,
+            [FromForm] string? cuerpo,
+            [FromForm] string? id_membrete,
+            [FromForm] IFormFile? archivo_pdf,
             [FromHeader(Name = "X-Admin-Token")] string? token)
         {
             if (!auth.TokenValido(token))
                 return Unauthorized("Sesión no válida.");
 
-            if (datos == null)
-                return BadRequest("No se recibieron los datos del correo.");
+            string asuntoLimpio = (asunto ?? "").Trim();
+            string mensajeLimpio = !string.IsNullOrWhiteSpace(mensaje)
+                ? mensaje.Trim()
+                : (cuerpo ?? "").Trim();
 
-            if (string.IsNullOrWhiteSpace(datos.Asunto) || datos.Asunto.Trim().Length > 200)
+            if (string.IsNullOrWhiteSpace(asuntoLimpio) || asuntoLimpio.Length > 200)
                 return BadRequest("El asunto del correo es obligatorio (máximo 200 caracteres).");
 
-            if (string.IsNullOrWhiteSpace(datos.Cuerpo) || datos.Cuerpo.Trim().Length > 8000)
-                return BadRequest("Escribe el cuerpo del mensaje antes de enviar el correo.");
+            if (string.IsNullOrWhiteSpace(mensajeLimpio) || mensajeLimpio.Length > 8000)
+                return BadRequest("Escribe el mensaje para el cliente antes de enviar el correo.");
+
+            bool tieneIdMembrete = !string.IsNullOrWhiteSpace(id_membrete);
+            bool tieneArchivoSubido = archivo_pdf != null && archivo_pdf.Length > 0;
+
+            if (!tieneIdMembrete && !tieneArchivoSubido)
+            {
+                return BadRequest(
+                    "Es obligatorio adjuntar la cotización en PDF (seleccionando del Historial de Membretes o subiendo un archivo .pdf).");
+            }
 
             try
             {
@@ -233,16 +272,84 @@ namespace LuxmanErp.Controllers
                 if (solicitud == null)
                     return NotFound("No existe la solicitud indicada.");
 
+                byte[] bytesPdf;
+                string idPdfFinal;
+                string nombreAdjuntoPdf;
+
+                if (tieneArchivoSubido)
+                {
+                    if (archivo_pdf!.Length > TamanoMaximoPdfBytes)
+                        return BadRequest("El archivo PDF supera el tamaño máximo permitido de 12 MB.");
+
+                    await using (var ms = new MemoryStream())
+                    {
+                        await archivo_pdf.CopyToAsync(ms);
+                        bytesPdf = ms.ToArray();
+                    }
+
+                    // validacion real de cabecera binaria %PDF-
+                    if (bytesPdf.Length < 5 ||
+                        bytesPdf[0] != 0x25 || bytesPdf[1] != 0x50 || bytesPdf[2] != 0x44 || bytesPdf[3] != 0x46)
+                    {
+                        return BadRequest("El archivo seleccionado no es un documento PDF válido.");
+                    }
+
+                    int folioMembrete = await memebreteRepo.ObtenerMenorFolioDisponibleAsync();
+                    string nombreClienteDoc = !string.IsNullOrWhiteSpace(solicitud.Empresa)
+                        ? solicitud.Empresa.Trim()
+                        : solicitud.Nombre.Trim();
+
+                    var docGuardado = await memebreteRepo.GuardarAsync(new MemebretePdf
+                    {
+                        NumeroFolio = folioMembrete,
+                        FechaCreacion = DateTime.UtcNow,
+                        NombreCliente = nombreClienteDoc,
+                        ArchivoPdf = bytesPdf,
+                        TextoOriginal = $"Cotización PDF subida desde equipo para solicitud {solicitud.Folio} — {nombreClienteDoc}"
+                    });
+
+                    idPdfFinal = docGuardado.IdDocumento ?? "";
+                    nombreAdjuntoPdf = $"Cotizacion_{solicitud.Folio}.pdf";
+                }
+                else
+                {
+                    var docMongo = await memebreteRepo.ObtenerAsync(id_membrete!.Trim());
+                    if (docMongo == null || docMongo.ArchivoPdf == null || docMongo.ArchivoPdf.Length == 0)
+                    {
+                        return BadRequest("No se encontró el PDF seleccionado en el Historial de Membretes de MongoDB.");
+                    }
+
+                    bytesPdf = docMongo.ArchivoPdf;
+                    idPdfFinal = docMongo.IdDocumento ?? id_membrete.Trim();
+                    nombreAdjuntoPdf = $"Cotizacion_{solicitud.Folio}_MEM-{Math.Max(1, docMongo.NumeroFolio):D5}.pdf";
+                }
+
                 await notificadorCorreo.EnviarCorreoClienteSolicitudAsync(
                     solicitud,
-                    datos.Asunto.Trim(),
-                    datos.Cuerpo.Trim());
+                    asuntoLimpio,
+                    mensajeLimpio,
+                    bytesPdf,
+                    nombreAdjuntoPdf);
+
+                var solicitudActualizada = servicio.RegistrarEnvioCorreoCotizacion(id, idPdfFinal) ?? solicitud;
+
+                string rolActor = auth.ObtenerRolToken(token) ?? AdminAuthService.RolDirector;
+                bitacora.Registrar(
+                    rolActor,
+                    "ENVIO_COTIZACION",
+                    $"Correo con cotización PDF enviado a {solicitud.Correo} para la solicitud {solicitud.Folio}.");
 
                 return Ok(new RespuestaCorreoEnviadoDTO
                 {
                     Enviado = true,
-                    Destinatario = solicitud.Correo
+                    Destinatario = solicitud.Correo,
+                    IdPdfCotizacion = idPdfFinal,
+                    Solicitud = solicitudActualizada
                 });
+            }
+            catch (FormatException)
+            {
+                return BadRequest("El identificador del documento PDF en MongoDB no es válido.");
             }
             catch (ArgumentException errorVal)
             {

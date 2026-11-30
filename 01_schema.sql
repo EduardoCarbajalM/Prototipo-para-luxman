@@ -73,18 +73,21 @@ CREATE TABLE calculos_tanques (
 
 -- 4. tabla de prospectos recibidos desde la landing page
 CREATE TABLE solicitudes_contacto (
-    id_solicitud     SERIAL PRIMARY KEY,
-    folio            VARCHAR(30),
-    nombre           VARCHAR(150) NOT NULL,
-    empresa          VARCHAR(150),
-    correo           VARCHAR(150) NOT NULL,
-    telefono         VARCHAR(30) NOT NULL,
-    sector           VARCHAR(60),
-    tipo_equipo      VARCHAR(100),
-    mensaje          TEXT,
-    estado_solicitud VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE' CHECK (estado_solicitud IN ('PENDIENTE', 'APROBADA', 'RECHAZADA')),
-    atendida         BOOLEAN DEFAULT FALSE,
-    fecha_creacion   TIMESTAMP DEFAULT NOW()
+    id_solicitud              SERIAL PRIMARY KEY,
+    folio                     VARCHAR(30),
+    nombre                    VARCHAR(150) NOT NULL,
+    empresa                   VARCHAR(150),
+    correo                    VARCHAR(150) NOT NULL,
+    telefono                  VARCHAR(30) NOT NULL,
+    sector                    VARCHAR(60),
+    tipo_equipo               VARCHAR(100),
+    mensaje                   TEXT,
+    estado_solicitud          VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE' CHECK (estado_solicitud IN ('PENDIENTE', 'APROBADA', 'RECHAZADA')),
+    correo_cotizacion_enviado BOOLEAN NOT NULL DEFAULT FALSE,
+    fecha_correo_cotizacion   TIMESTAMPTZ,
+    id_pdf_cotizacion         VARCHAR(64),
+    atendida                  BOOLEAN DEFAULT FALSE,
+    fecha_creacion            TIMESTAMP DEFAULT NOW()
 );
 
 -- 5. tabla central de ventas, cierre comercial, facturacion y seguimiento de fabricacion

@@ -10,6 +10,11 @@ import {
   Trash2,
   Send,
   Settings2,
+  FileText,
+  Paperclip,
+  ExternalLink,
+  Upload,
+  Search,
 } from 'lucide-react';
 import DashboardEjecutivo from './DashboardEjecutivo';
 import FormularioCotizacion from './FormularioCotizacion';
@@ -432,8 +437,16 @@ function SolicitudesClientes({ alSesionExpirada }) {
   const [filtro, setFiltro] = useState('pendientes');
   const [idsFijadasEnVista, setIdsFijadasEnVista] = useState([]);
 
-  // Modal Redactar Correo SMTP
+  // Modal Redactar Correo SMTP (2 pestañas: Redactar Mensaje + Adjuntar PDF Obligatorio)
   const [modalCorreo, setModalCorreo] = useState(null);
+  const [pestanaModalCorreo, setPestanaModalCorreo] = useState('mensaje');
+  const [modoAdjuntoPdf, setModoAdjuntoPdf] = useState('historial');
+  const [historialMemebretes, setHistorialMemebretes] = useState([]);
+  const [cargandoMemebretes, setCargandoMemebretes] = useState(false);
+  const [busquedaMembrete, setBusquedaMembrete] = useState('');
+  const [idMembreteSeleccionado, setIdMembreteSeleccionado] = useState('');
+  const [archivoPdfSubido, setArchivoPdfSubido] = useState(null);
+  const [urlBlobPdfSubido, setUrlBlobPdfSubido] = useState('');
   const [enviandoCorreo, setEnviandoCorreo] = useState(false);
   const [errorModalCorreo, setErrorModalCorreo] = useState('');
 
@@ -473,13 +486,64 @@ function SolicitudesClientes({ alSesionExpirada }) {
     cargar();
   }, [cargar]);
 
+  const limpiarBlobPdf = useCallback((urlActual) => {
+    if (urlActual) {
+      window.URL.revokeObjectURL(urlActual);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (urlBlobPdfSubido) {
+        window.URL.revokeObjectURL(urlBlobPdfSubido);
+      }
+    };
+  }, [urlBlobPdfSubido]);
+
+  const cargarHistorialMemebretes = useCallback(async (idPreferido = '') => {
+    setCargandoMemebretes(true);
+    try {
+      const respuesta = await fetch(`${URL_BASE}/api/memebretes`);
+      if (!respuesta.ok) throw new Error();
+      const datos = await respuesta.json();
+      const lista = Array.isArray(datos) ? datos : [];
+      setHistorialMemebretes(lista);
+
+      if (idPreferido && lista.some((m) => m.id_documento === idPreferido)) {
+        setIdMembreteSeleccionado(idPreferido);
+      } else if (lista.length > 0 && !idPreferido) {
+        // deja sin preseleccion automatica o mantiene limpio para eleccion explicita del Director
+      }
+    } catch {
+      setHistorialMemebretes([]);
+    } finally {
+      setCargandoMemebretes(false);
+    }
+  }, []);
+
+  const cerrarModalRedactarCorreo = () => {
+    limpiarBlobPdf(urlBlobPdfSubido);
+    setUrlBlobPdfSubido('');
+    setArchivoPdfSubido(null);
+    setIdMembreteSeleccionado('');
+    setBusquedaMembrete('');
+    setErrorModalCorreo('');
+    setModalCorreo(null);
+  };
+
   const abrirModalRedactarCorreo = (solicitud, opciones = {}) => {
-    const folio = opciones.folio || solicitud.folio_proyecto || '';
+    const folio = opciones.folio || solicitud.folio || solicitud.folio_proyecto || '';
     const conFolio = Boolean(opciones.precargarFolio && folio);
     const esMotivoRechazo = Boolean(opciones.motivoRechazo);
 
-    let asuntoInicial = 'Seguimiento a tu cotización — Equipos Inoxidables Luxman';
-    let cuerpoInicial = '';
+    let asuntoInicial = folio
+      ? `Propuesta de cotización ${folio} — Equipos Inoxidables Luxman`
+      : 'Seguimiento a tu cotización — Equipos Inoxidables Luxman';
+    let cuerpoInicial = solicitud.nombre
+      ? `Estimado(a) ${solicitud.nombre},\n\nAdjuntamos la cotización formal en PDF correspondiente a tu requerimiento${
+          solicitud.tipo_equipo ? ` de "${solicitud.tipo_equipo}"` : ''
+        }.\n\nQuedamos atentos a tus comentarios para iniciar fabricación.`
+      : '';
 
     if (conFolio) {
       asuntoInicial = `Seguimiento a tu pedido ${folio} — Equipos Inoxidables Luxman`;
@@ -489,39 +553,135 @@ function SolicitudesClientes({ alSesionExpirada }) {
       cuerpoInicial = solicitud.nombre ? `Estimado(a) ${solicitud.nombre},\n\n` : '';
     }
 
+    limpiarBlobPdf(urlBlobPdfSubido);
+    setUrlBlobPdfSubido('');
+    setArchivoPdfSubido(null);
+    setBusquedaMembrete('');
+    setPestanaModalCorreo('mensaje');
+    setModoAdjuntoPdf('historial');
+    const idPrevio = solicitud.id_pdf_cotizacion || '';
+    setIdMembreteSeleccionado(idPrevio);
     setErrorModalCorreo('');
     setModalCorreo({
       solicitud,
       asunto: asuntoInicial,
       cuerpo: cuerpoInicial,
     });
+    cargarHistorialMemebretes(idPrevio);
   };
+
+  const manejarSeleccionArchivoPdf = (evento) => {
+    const archivo = evento.target.files?.[0];
+    setErrorModalCorreo('');
+    limpiarBlobPdf(urlBlobPdfSubido);
+
+    if (!archivo) {
+      setArchivoPdfSubido(null);
+      setUrlBlobPdfSubido('');
+      return;
+    }
+
+    const esPdf =
+      archivo.type === 'application/pdf' || archivo.name.toLowerCase().endsWith('.pdf');
+    if (!esPdf) {
+      evento.target.value = '';
+      setArchivoPdfSubido(null);
+      setUrlBlobPdfSubido('');
+      setErrorModalCorreo('Selecciona únicamente un archivo en formato .pdf.');
+      return;
+    }
+
+    if (archivo.size > 12 * 1024 * 1024) {
+      evento.target.value = '';
+      setArchivoPdfSubido(null);
+      setUrlBlobPdfSubido('');
+      setErrorModalCorreo('El archivo PDF no debe exceder 12 MB.');
+      return;
+    }
+
+    const nuevaUrlBlob = window.URL.createObjectURL(archivo);
+    setArchivoPdfSubido(archivo);
+    setUrlBlobPdfSubido(nuevaUrlBlob);
+  };
+
+  const pdfAdjuntoListo =
+    (modoAdjuntoPdf === 'historial' && Boolean(idMembreteSeleccionado)) ||
+    (modoAdjuntoPdf === 'subir' && Boolean(archivoPdfSubido));
+
+  const formularioCorreoListo = Boolean(
+    modalCorreo &&
+      modalCorreo.asunto.trim() &&
+      modalCorreo.cuerpo.trim() &&
+      pdfAdjuntoListo
+  );
+
+  const previsualizarPdfAdjunto = () => {
+    if (modoAdjuntoPdf === 'historial' && idMembreteSeleccionado) {
+      const urlMongo = `${URL_BASE}/api/memebretes/${encodeURIComponent(
+        idMembreteSeleccionado
+      )}/pdf`;
+      window.open(urlMongo, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (modoAdjuntoPdf === 'subir' && urlBlobPdfSubido) {
+      window.open(urlBlobPdfSubido, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const memebretesFiltrados = historialMemebretes.filter((m) => {
+    const termino = busquedaMembrete.trim().toLowerCase();
+    if (!termino) return true;
+    const codigoMem = `mem-${String(m.numero_folio || 0).padStart(5, '0')}`;
+    const soloFolio = String(m.numero_folio || '');
+    const cliente = (m.nombre_cliente || '').toLowerCase();
+    return (
+      codigoMem.includes(termino) ||
+      soloFolio.includes(termino) ||
+      cliente.includes(termino)
+    );
+  });
 
   const enviarCorreoSmtp = async (evento) => {
     evento.preventDefault();
     if (!modalCorreo) return;
 
     if (!modalCorreo.asunto.trim()) {
+      setPestanaModalCorreo('mensaje');
       setErrorModalCorreo('Ingresa el asunto del correo.');
       return;
     }
     if (!modalCorreo.cuerpo.trim()) {
+      setPestanaModalCorreo('mensaje');
       setErrorModalCorreo('Escribe el cuerpo del mensaje para el cliente.');
+      return;
+    }
+    if (!pdfAdjuntoListo) {
+      setPestanaModalCorreo('pdf');
+      setErrorModalCorreo('Adjunta obligatoriamente la cotización en PDF antes de enviar.');
       return;
     }
 
     setEnviandoCorreo(true);
     setErrorModalCorreo('');
     try {
+      const formData = new FormData();
+      formData.append('asunto', modalCorreo.asunto.trim());
+      formData.append('mensaje', modalCorreo.cuerpo.trim());
+
+      if (modoAdjuntoPdf === 'historial') {
+        formData.append('id_membrete', idMembreteSeleccionado);
+      } else if (archivoPdfSubido) {
+        formData.append('archivo_pdf', archivoPdfSubido);
+      }
+
       const respuesta = await fetch(
         `${URL_BASE}/api/solicitudes/${modalCorreo.solicitud.id_solicitud}/enviar-correo`,
         {
           method: 'POST',
-          headers: cabeceras(),
-          body: JSON.stringify({
-            asunto: modalCorreo.asunto.trim(),
-            cuerpo: modalCorreo.cuerpo.trim(),
-          }),
+          headers: {
+            'X-Admin-Token': obtenerTokenAdmin(),
+          },
+          body: formData,
         }
       );
 
@@ -535,10 +695,32 @@ function SolicitudesClientes({ alSesionExpirada }) {
         throw new Error(txt || 'No se pudo enviar el correo por SMTP.');
       }
 
+      const data = await respuesta.json();
       const dest = modalCorreo.solicitud.correo;
-      setModalCorreo(null);
+      const idSol = modalCorreo.solicitud.id_solicitud;
+
+      if (data?.solicitud) {
+        setSolicitudes((prev) =>
+          prev.map((item) => (item.id_solicitud === idSol ? data.solicitud : item))
+        );
+      } else {
+        setSolicitudes((prev) =>
+          prev.map((item) =>
+            item.id_solicitud === idSol
+              ? {
+                  ...item,
+                  correo_cotizacion_enviado: true,
+                  fecha_correo_cotizacion: new Date().toISOString(),
+                  id_pdf_cotizacion: data?.id_pdf_cotizacion || item.id_pdf_cotizacion,
+                }
+              : item
+          )
+        );
+      }
+
+      cerrarModalRedactarCorreo();
       setAvisoExito({
-        texto: `Correo enviado correctamente a ${dest} con tu firma institucional.`,
+        texto: `Correo con cotización PDF enviado correctamente a ${dest}. El botón Aceptar ya está habilitado para esta solicitud.`,
         solicitud: null,
       });
     } catch (err) {
@@ -875,15 +1057,22 @@ function SolicitudesClientes({ alSesionExpirada }) {
                         {s.mensaje || <span className="text-secondary">—</span>}
                       </td>
                       <td className="text-nowrap">
-                        {estado === 'APROBADA' && (
-                          <span className="badge text-bg-success">Aprobada</span>
-                        )}
-                        {estado === 'RECHAZADA' && (
-                          <span className="badge text-bg-danger">Rechazada</span>
-                        )}
-                        {estado === 'PENDIENTE' && (
-                          <span className="badge text-bg-warning text-dark">Pendiente</span>
-                        )}
+                        <div className="d-flex flex-column align-items-start gap-1">
+                          {estado === 'APROBADA' && (
+                            <span className="badge text-bg-success">Aprobada</span>
+                          )}
+                          {estado === 'RECHAZADA' && (
+                            <span className="badge text-bg-danger">Rechazada</span>
+                          )}
+                          {estado === 'PENDIENTE' && (
+                            <span className="badge text-bg-warning text-dark">Pendiente</span>
+                          )}
+                          {s.correo_cotizacion_enviado && (
+                            <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle">
+                              Cotización enviada
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="text-end">
                         <div className="d-inline-flex flex-wrap justify-content-end gap-1">
@@ -906,16 +1095,34 @@ function SolicitudesClientes({ alSesionExpirada }) {
                             </span>
                           </button>
 
-                          {estado !== 'APROBADA' && (
-                            <button
-                              type="button"
-                              onClick={() => abrirModalAprobacion(s)}
-                              className="btn btn-success btn-sm fw-semibold d-inline-flex align-items-center gap-1"
-                            >
-                              <CheckCircle2 size={14} />
-                              <span>Aprobar</span>
-                            </button>
-                          )}
+                          {estado !== 'APROBADA' &&
+                            (s.correo_cotizacion_enviado ? (
+                              <button
+                                type="button"
+                                onClick={() => abrirModalAprobacion(s)}
+                                className="btn btn-success btn-sm fw-semibold d-inline-flex align-items-center gap-1"
+                              >
+                                <CheckCircle2 size={14} />
+                                <span>Aceptar</span>
+                              </button>
+                            ) : (
+                              <span
+                                className="d-inline-block"
+                                title="Envía primero el correo con la cotización PDF"
+                                style={{ cursor: 'not-allowed' }}
+                              >
+                                <button
+                                  type="button"
+                                  disabled
+                                  aria-disabled="true"
+                                  className="btn btn-success btn-sm fw-semibold d-inline-flex align-items-center gap-1 opacity-50"
+                                  style={{ pointerEvents: 'none' }}
+                                >
+                                  <CheckCircle2 size={14} />
+                                  <span>Aceptar</span>
+                                </button>
+                              </span>
+                            ))}
 
                           {estado === 'PENDIENTE' && (
                             <button
@@ -928,6 +1135,14 @@ function SolicitudesClientes({ alSesionExpirada }) {
                             </button>
                           )}
                         </div>
+                        {estado !== 'APROBADA' && !s.correo_cotizacion_enviado && (
+                          <div
+                            className="text-secondary mt-1"
+                            style={{ fontSize: '0.72rem' }}
+                          >
+                            Envía primero el correo con la cotización PDF
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -944,7 +1159,7 @@ function SolicitudesClientes({ alSesionExpirada }) {
         </div>
       </div>
 
-      {/* ===== MODAL 1: REDACTAR CORREO PROFESIONAL SMTP CON FIRMA AUTOMÁTICA ===== */}
+      {/* ===== MODAL 1: REDACTAR CORREO PROFESIONAL SMTP EN 2 PESTAÑAS (MENSAJE + PDF OBLIGATORIO) ===== */}
       {modalCorreo && (
         <div
           className="modal d-block"
@@ -961,77 +1176,283 @@ function SolicitudesClientes({ alSesionExpirada }) {
                     <span>Redactar Correo al Cliente</span>
                   </h5>
                   <small className="text-white-50">
-                    Envío directo mediante SMTP oficial de Equipos Inoxidables Luxman
+                    Envío directo mediante SMTP oficial de Equipos Inoxidables Luxman con cotización
+                    PDF adjunta
                   </small>
                 </div>
                 <button
                   type="button"
                   className="btn-close btn-close-white"
                   disabled={enviandoCorreo}
-                  onClick={() => setModalCorreo(null)}
+                  onClick={cerrarModalRedactarCorreo}
                 />
               </div>
 
               <div className="modal-body p-4">
-                <div className="mb-3">
-                  <label className="form-label fw-semibold small text-secondary mb-1">
-                    Para (destinatario)
-                  </label>
-                  <input
-                    type="text"
-                    readOnly
-                    className="form-control form-control-sm bg-light fw-semibold"
-                    value={`${modalCorreo.solicitud.nombre}${
-                      modalCorreo.solicitud.empresa ? ` (${modalCorreo.solicitud.empresa})` : ''
-                    } <${modalCorreo.solicitud.correo}>`}
-                  />
-                </div>
+                {/* Pestañas limpias para separar el mensaje y el adjunto PDF obligatorio */}
+                <ul className="nav nav-tabs mb-4" role="tablist">
+                  <li className="nav-item" role="presentation">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={pestanaModalCorreo === 'mensaje'}
+                      onClick={() => setPestanaModalCorreo('mensaje')}
+                      className={`nav-link fw-semibold d-inline-flex align-items-center gap-2 ${
+                        pestanaModalCorreo === 'mensaje' ? 'active text-dark' : 'text-secondary'
+                      }`}
+                    >
+                      <Mail size={15} />
+                      <span>Redactar Mensaje</span>
+                      {modalCorreo.asunto.trim() && modalCorreo.cuerpo.trim() && (
+                        <span className="badge rounded-pill text-bg-success">✓</span>
+                      )}
+                    </button>
+                  </li>
+                  <li className="nav-item" role="presentation">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={pestanaModalCorreo === 'pdf'}
+                      onClick={() => setPestanaModalCorreo('pdf')}
+                      className={`nav-link fw-semibold d-inline-flex align-items-center gap-2 ${
+                        pestanaModalCorreo === 'pdf' ? 'active text-dark' : 'text-secondary'
+                      }`}
+                    >
+                      <Paperclip size={15} />
+                      <span>Adjuntar PDF (Obligatorio)</span>
+                      {pdfAdjuntoListo ? (
+                        <span className="badge text-bg-success">✓ Listo</span>
+                      ) : (
+                        <span className="badge text-bg-warning text-dark">Falta adjuntar</span>
+                      )}
+                    </button>
+                  </li>
+                </ul>
 
-                <div className="mb-3">
-                  <label className="form-label fw-semibold small text-dark mb-1">
-                    Asunto <span className="text-danger">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={200}
-                    className="form-control"
-                    value={modalCorreo.asunto}
-                    onChange={(e) =>
-                      setModalCorreo((prev) => ({ ...prev, asunto: e.target.value }))
-                    }
-                    placeholder="Seguimiento a tu cotización — Equipos Inoxidables Luxman"
-                  />
-                </div>
+                {pestanaModalCorreo === 'mensaje' ? (
+                  <div>
+                    <div className="mb-3">
+                      <label className="form-label fw-semibold small text-secondary mb-1">
+                        Para (destinatario)
+                      </label>
+                      <input
+                        type="text"
+                        readOnly
+                        className="form-control form-control-sm bg-light fw-semibold"
+                        value={`${modalCorreo.solicitud.nombre}${
+                          modalCorreo.solicitud.empresa
+                            ? ` (${modalCorreo.solicitud.empresa})`
+                            : ''
+                        } <${modalCorreo.solicitud.correo}>`}
+                      />
+                    </div>
 
-                <div className="mb-3">
-                  <label className="form-label fw-semibold small text-dark mb-1">
-                    Mensaje para el cliente <span className="text-danger">*</span>
-                  </label>
-                  <textarea
-                    rows={6}
-                    required
-                    maxLength={8000}
-                    className="form-control"
-                    placeholder="Escribe aquí únicamente el cuerpo del mensaje para el cliente..."
-                    value={modalCorreo.cuerpo}
-                    onChange={(e) =>
-                      setModalCorreo((prev) => ({ ...prev, cuerpo: e.target.value }))
-                    }
-                  />
-                </div>
+                    <div className="mb-3">
+                      <label className="form-label fw-semibold small text-dark mb-1">
+                        Asunto <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={200}
+                        className="form-control"
+                        value={modalCorreo.asunto}
+                        onChange={(e) =>
+                          setModalCorreo((prev) => ({ ...prev, asunto: e.target.value }))
+                        }
+                        placeholder="Seguimiento a tu cotización — Equipos Inoxidables Luxman"
+                      />
+                    </div>
 
-                <div className="p-3 rounded-3 bg-light border small">
-                  <div className="text-uppercase fw-bold text-secondary mb-1" style={{ fontSize: '0.7rem', letterSpacing: '0.05em' }}>
-                    Firma institucional automática (se agrega al final del correo)
+                    <div className="mb-3">
+                      <label className="form-label fw-semibold small text-dark mb-1">
+                        Mensaje para el cliente <span className="text-danger">*</span>
+                      </label>
+                      <textarea
+                        rows={5}
+                        required
+                        maxLength={8000}
+                        className="form-control"
+                        placeholder="Escribe aquí únicamente el cuerpo del mensaje para el cliente..."
+                        value={modalCorreo.cuerpo}
+                        onChange={(e) =>
+                          setModalCorreo((prev) => ({ ...prev, cuerpo: e.target.value }))
+                        }
+                      />
+                    </div>
+
+                    <div className="p-3 rounded-3 bg-light border small">
+                      <div
+                        className="text-uppercase fw-bold text-secondary mb-1"
+                        style={{ fontSize: '0.7rem', letterSpacing: '0.05em' }}
+                      >
+                        Firma institucional automática (se agrega al final del correo)
+                      </div>
+                      <div className="text-dark" style={{ lineHeight: 1.55 }}>
+                        <div>Atte:</div>
+                        <div className="fw-bold">Ing. Raúl Romero Juárez</div>
+                        <div>Equipos Inoxidables Luxman</div>
+                        <div className="text-primary fw-semibold">
+                          WhatsApp: +52 1 55 3027 9919
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-dark" style={{ lineHeight: 1.55 }}>
-                    <div>Atte:</div>
-                    <div className="fw-bold">Ing. Raúl Romero Juárez</div>
-                    <div>Equipos Inoxidables Luxman</div>
-                    <div className="text-primary fw-semibold">WhatsApp: +52 1 55 3027 9919</div>
+                ) : (
+                  <div>
+                    {/* Selector de origen del PDF */}
+                    <div className="row g-2 mb-3">
+                      <div className="col-sm-6">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModoAdjuntoPdf('historial');
+                            setErrorModalCorreo('');
+                          }}
+                          className={`btn w-100 text-start p-3 border rounded-3 d-flex align-items-start gap-2 ${
+                            modoAdjuntoPdf === 'historial'
+                              ? 'border-primary bg-primary-subtle text-dark'
+                              : 'bg-white border-secondary-subtle text-secondary'
+                          }`}
+                        >
+                          <FileText size={18} className="mt-1 flex-shrink-0 text-primary" />
+                          <div>
+                            <div className="fw-bold small text-dark">
+                              Seleccionar del Historial (MongoDB)
+                            </div>
+                            <div style={{ fontSize: '0.76rem' }}>
+                              Cotizaciones ya generadas en Membretes Ejecutivos
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+
+                      <div className="col-sm-6">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModoAdjuntoPdf('subir');
+                            setErrorModalCorreo('');
+                          }}
+                          className={`btn w-100 text-start p-3 border rounded-3 d-flex align-items-start gap-2 ${
+                            modoAdjuntoPdf === 'subir'
+                              ? 'border-primary bg-primary-subtle text-dark'
+                              : 'bg-white border-secondary-subtle text-secondary'
+                          }`}
+                        >
+                          <Upload size={18} className="mt-1 flex-shrink-0 text-primary" />
+                          <div>
+                            <div className="fw-bold small text-dark">Subir PDF desde equipo</div>
+                            <div style={{ fontSize: '0.76rem' }}>
+                              Carga un archivo .pdf y lo guarda también en el historial
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+
+                    {modoAdjuntoPdf === 'historial' ? (
+                      <div className="p-3 rounded-3 bg-light border">
+                        <label className="form-label fw-semibold small text-dark mb-2">
+                          Buscar y elegir cotización PDF de MongoDB{' '}
+                          <span className="text-danger">*</span>
+                        </label>
+
+                        <div className="input-group input-group-sm mb-2">
+                          <span className="input-group-text bg-white">
+                            <Search size={14} />
+                          </span>
+                          <input
+                            type="text"
+                            className="form-control"
+                            placeholder="Filtrar por folio (ej. MEM-00001) o nombre del cliente..."
+                            value={busquedaMembrete}
+                            onChange={(e) => setBusquedaMembrete(e.target.value)}
+                          />
+                        </div>
+
+                        {cargandoMemebretes ? (
+                          <div className="text-secondary small py-2">
+                            Consultando historial de cotizaciones en MongoDB...
+                          </div>
+                        ) : historialMemebretes.length === 0 ? (
+                          <div className="alert alert-warning py-2 small mb-0">
+                            Aún no hay cotizaciones guardadas en el Generador de Membretes. Puedes
+                            usar la opción <strong>Subir PDF desde equipo</strong>.
+                          </div>
+                        ) : (
+                          <select
+                            className="form-select"
+                            value={idMembreteSeleccionado}
+                            onChange={(e) => {
+                              setIdMembreteSeleccionado(e.target.value);
+                              setErrorModalCorreo('');
+                            }}
+                          >
+                            <option value="">
+                              — Selecciona una cotización PDF ({memebretesFiltrados.length}{' '}
+                              disponibles) —
+                            </option>
+                            {memebretesFiltrados.map((m) => {
+                              const codigo = `MEM-${String(m.numero_folio || 1).padStart(5, '0')}`;
+                              const fechaTexto = m.fecha_creacion
+                                ? new Date(m.fecha_creacion).toLocaleDateString('es-MX')
+                                : '';
+                              return (
+                                <option key={m.id_documento} value={m.id_documento}>
+                                  {codigo} — {m.nombre_cliente || 'Cliente'} ({fechaTexto})
+                                </option>
+                              );
+                            })}
+                          </select>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-3 bg-light border">
+                        <label className="form-label fw-semibold small text-dark mb-2">
+                          Seleccionar archivo PDF desde tu computadora{' '}
+                          <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          type="file"
+                          accept=".pdf,application/pdf"
+                          onChange={manejarSeleccionArchivoPdf}
+                          className="form-control"
+                        />
+                        {archivoPdfSubido && (
+                          <div className="mt-2 small text-success fw-semibold d-flex align-items-center gap-2">
+                            <CheckCircle2 size={15} />
+                            <span>
+                              {archivoPdfSubido.name} (
+                              {(archivoPdfSubido.size / 1024).toFixed(1)} KB) listo para adjuntar y
+                              archivar en MongoDB.
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Botón limpio para previsualizar el PDF en una pestaña nueva sin ensuciar el modal */}
+                    {pdfAdjuntoListo && (
+                      <div className="mt-3 p-3 rounded-3 border bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div className="small text-dark d-flex align-items-center gap-2">
+                          <CheckCircle2 size={17} className="text-success flex-shrink-0" />
+                          <span>
+                            Documento PDF listo para enviarse como archivo adjunto al cliente.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={previsualizarPdfAdjunto}
+                          className="btn btn-outline-dark btn-sm fw-semibold d-inline-flex align-items-center gap-1"
+                        >
+                          <ExternalLink size={14} />
+                          <span>Previsualizar PDF</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
-                </div>
+                )}
 
                 {errorModalCorreo && (
                   <div className="alert alert-danger py-2 small mt-3 mb-0 d-flex align-items-center gap-2">
@@ -1041,32 +1462,58 @@ function SolicitudesClientes({ alSesionExpirada }) {
                 )}
               </div>
 
-              <div className="modal-footer bg-light">
-                <button
-                  type="button"
-                  disabled={enviandoCorreo}
-                  onClick={() => setModalCorreo(null)}
-                  className="btn btn-outline-secondary btn-sm px-3"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={enviandoCorreo}
-                  className="btn btn-primary btn-sm px-4 fw-semibold d-inline-flex align-items-center gap-2"
-                >
-                  {enviandoCorreo ? (
-                    <>
-                      <Loader2 size={15} className="mb-spinner" />
-                      <span>Enviando correo...</span>
-                    </>
+              <div className="modal-footer bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div className="small text-secondary">
+                  {!pdfAdjuntoListo ? (
+                    <span>Falta adjuntar el PDF obligatorio en la pestaña 2.</span>
+                  ) : !modalCorreo.asunto.trim() || !modalCorreo.cuerpo.trim() ? (
+                    <span>Completa asunto y mensaje en la pestaña 1.</span>
                   ) : (
-                    <>
-                      <Send size={14} />
-                      <span>Enviar correo</span>
-                    </>
+                    <span className="text-success fw-semibold">
+                      Mensaje y cotización PDF listos para envío.
+                    </span>
                   )}
-                </button>
+                </div>
+
+                <div className="d-flex align-items-center gap-2 ms-auto">
+                  <button
+                    type="button"
+                    disabled={enviandoCorreo}
+                    onClick={cerrarModalRedactarCorreo}
+                    className="btn btn-outline-secondary btn-sm px-3"
+                  >
+                    Cancelar
+                  </button>
+
+                  {pestanaModalCorreo === 'mensaje' && !pdfAdjuntoListo && (
+                    <button
+                      type="button"
+                      onClick={() => setPestanaModalCorreo('pdf')}
+                      className="btn btn-outline-primary btn-sm px-3 fw-semibold d-inline-flex align-items-center gap-1"
+                    >
+                      <Paperclip size={14} />
+                      <span>Adjuntar PDF →</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={enviandoCorreo || !formularioCorreoListo}
+                    className="btn btn-primary btn-sm px-4 fw-semibold d-inline-flex align-items-center gap-2"
+                  >
+                    {enviandoCorreo ? (
+                      <>
+                        <Loader2 size={15} className="mb-spinner" />
+                        <span>Enviando correo...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send size={14} />
+                        <span>Enviar correo</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
