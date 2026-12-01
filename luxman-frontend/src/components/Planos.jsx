@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import { FileText, Download, Layers, CheckCircle2 } from "lucide-react";
+import { FileText, Download, CheckCircle2 } from "lucide-react";
 
 // Limpia acentos para máxima compatibilidad en textos ASCII de archivos DXF R12 (AutoCAD / LibreCAD)
 function limpiarTextoDxf(texto) {
@@ -499,14 +499,11 @@ function Planos({
     <div>
       {/* Barra superior de acciones CAD */}
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3 p-3 bg-white rounded-3 border shadow-sm">
-        <div className="d-flex align-items-center gap-2">
-          <Layers size={22} className="text-primary" />
-          <div>
-            <h5 className="fw-bold text-dark mb-0">Plano Técnico Paramétrico (CAD)</h5>
-            <small className="text-secondary">
-              Generado en tiempo real • Cotas en milímetros • Exportación directa Escala 1:1 para AutoCAD / LibreCAD
-            </small>
-          </div>
+        <div>
+          <h5 className="fw-bold text-dark mb-0">Plano Técnico Paramétrico (CAD)</h5>
+          <small className="text-secondary">
+            Generado en tiempo real • Cotas en milímetros • Exportación directa Escala 1:1 para AutoCAD / LibreCAD
+          </small>
         </div>
 
         <div className="d-flex flex-wrap gap-2">

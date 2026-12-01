@@ -3,9 +3,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Loader2,
-  FileCheck2,
   FileDown,
-  History,
   RotateCcw,
   Eye,
   Building2,
@@ -267,10 +265,7 @@ function ActaEntregaLogistica({
         {/* ===== ENCABEZADO ===== */}
         <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
           <div>
-            <h3 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-              <FileCheck2 size={24} className="text-primary" />
-              <span>Acta de Entrega Logística</span>
-            </h3>
+            <h3 className="fw-bold text-dark mb-1">Acta de Entrega Logística</h3>
             <p className="text-secondary small mb-0">
               Registra la recepción física del equipo con firma digital y marca automáticamente el proyecto como Entregado.
             </p>
@@ -525,14 +520,11 @@ function ActaEntregaLogistica({
         {/* ===== 2. HISTORIAL DE ACTAS FIRMADAS EN POSTGRESQL ===== */}
         <div className="card shadow-sm border-0">
           <div className="card-body p-3 p-md-4">
-            <div className="d-flex align-items-center gap-2 mb-3">
-              <History size={19} className="text-primary" />
-              <div>
-                <h5 className="fw-bold text-dark mb-0">Historial de Actas de Entrega Firmadas</h5>
-                <small className="text-secondary">
-                  Respaldo permanente de recepciones de equipos registradas en base de datos.
-                </small>
-              </div>
+            <div className="mb-3">
+              <h5 className="fw-bold text-dark mb-0">Historial de Actas de Entrega Firmadas</h5>
+              <small className="text-secondary">
+                Respaldo permanente de recepciones de equipos registradas en base de datos.
+              </small>
             </div>
 
             <div className="table-responsive">

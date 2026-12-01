@@ -8,14 +8,11 @@ import {
   FileDown,
   RotateCcw,
   Loader2,
-  Settings2,
   Layers,
-  History,
   FileCheck2,
   Trash2,
   User,
   ShieldCheck,
-  Building2,
   Eye,
 } from "lucide-react";
 import "./LandingPage.css";
@@ -713,9 +710,8 @@ function FormularioCotizacion({ alVolver }) {
         {/* ===== ENCABEZADO DEL MÓDULO ===== */}
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-imprimir-plano">
           <div>
-            <h3 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-              <Calculator size={24} strokeWidth={2.2} className="text-primary" />
-              <span>Calculadora Técnica de Tanques Inoxidables</span>
+            <h3 className="fw-bold text-dark mb-1">
+              Calculadora Técnica de Tanques Inoxidables
             </h3>
             <p className="text-secondary small mb-0">
               Dimensionamiento geométrico, cuantificación de lámina/materiales y generación de planos CAD 1:1.
@@ -811,9 +807,8 @@ function FormularioCotizacion({ alVolver }) {
             {/* ===== BLOQUE 1: DIMENSIONAMIENTO GEOMÉTRICO ===== */}
             <div className="p-4 mb-3" style={ESTILO_TARJETA}>
               <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <h5 className="fw-bold text-dark mb-0 d-flex align-items-center gap-2">
-                  <Settings2 size={19} className="text-primary" />
-                  <span>Bloque 1 — Dimensionamiento Geométrico</span>
+                <h5 className="fw-bold text-dark mb-0">
+                  Bloque 1 — Dimensionamiento Geométrico
                 </h5>
 
                 {/* Selector de modo de cálculo */}
@@ -1078,7 +1073,6 @@ function FormularioCotizacion({ alVolver }) {
             <div className="p-3 p-md-4 mb-4" style={ESTILO_TARJETA}>
               <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
                 <div className="d-flex align-items-center gap-2">
-                  <Layers size={18} className="text-primary" />
                   <h6 className="fw-bold text-dark mb-0">Medidas rápidas de referencia</h6>
                   <span className="text-secondary small d-none d-sm-inline">
                     (basadas en alturas comerciales de hoja)
@@ -1129,9 +1123,8 @@ function FormularioCotizacion({ alVolver }) {
             <div className="p-4 mb-4" style={ESTILO_TARJETA}>
               <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
                 <div>
-                  <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    <Layers size={19} className="text-primary" />
-                    <span>Bloque 2 — Materiales y Costeo de Fabricación</span>
+                  <h5 className="fw-bold text-dark mb-1">
+                    Bloque 2 — Materiales y Costeo de Fabricación
                   </h5>
                   <p className="text-secondary small mb-0">
                     Marca los insumos requeridos e ingresa el costo unitario vigente de tu proveedor.
@@ -1309,7 +1302,6 @@ function FormularioCotizacion({ alVolver }) {
             {/* ===== BLOQUE 3: INFORMACIÓN ADICIONAL PARA GUARDAR (OPCIONAL) ===== */}
             <div className="p-4 mb-4" style={ESTILO_TARJETA}>
               <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                <Building2 size={19} className="text-primary" />
                 <span>Bloque 3 — Información Adicional para Guardar</span>
                 <span className="badge text-bg-light border text-secondary fw-normal small">
                   Opcional
@@ -1496,14 +1488,13 @@ function FormularioCotizacion({ alVolver }) {
             {/* ===== HISTORIAL DE MEDIDAS GUARDADAS Y PAPELERA ===== */}
             <div className="p-3 p-md-4" style={ESTILO_TARJETA}>
               <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <div className="d-flex align-items-center gap-2">
-                  <History size={19} className="text-primary" />
-                  <div>
-                    <h5 className="fw-bold text-dark mb-0">Historial de Medidas y Materiales Guardados</h5>
-                    <small className="text-secondary">
-                      Los folios liberados se reutilizan automáticamente empezando desde el menor disponible.
-                    </small>
-                  </div>
+                <div>
+                  <h5 className="fw-bold text-dark mb-0">
+                    Historial de Medidas y Materiales Guardados
+                  </h5>
+                  <small className="text-secondary">
+                    Los folios liberados se reutilizan automáticamente empezando desde el menor disponible.
+                  </small>
                 </div>
                 <button
                   type="button"

@@ -9,7 +9,6 @@ import {
   FileCheck2,
   FileText,
   FileDown,
-  Layers,
   Calendar,
   Calculator,
   Clock,
@@ -697,10 +696,7 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador, alIrAActaEntrega
       {/* ===== ENCABEZADO ===== */}
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
         <div>
-          <h3 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-            <Layers size={24} className="text-primary" />
-            <span>Ventas y Proyectos</span>
-          </h3>
+          <h3 className="fw-bold text-dark mb-1">Ventas y Proyectos</h3>
           <p className="text-secondary small mb-0">
             Gestión de cotizaciones comerciales, cierre de venta con anticipo, facturación con IVA (16%) y seguimiento en 5 etapas.
           </p>
@@ -1556,7 +1552,6 @@ function VentasProyectos({ borradorInicial, alConsumirBorrador, alIrAActaEntrega
                 <div className="modal-header bg-primary text-white">
                   <div>
                     <h5 className="modal-title fw-bold mb-0 d-flex align-items-center gap-2">
-                      <FileText size={20} />
                       <span>
                         Facturación Comercial • {proyectoEnFacturacion.codigo_folio}
                       </span>

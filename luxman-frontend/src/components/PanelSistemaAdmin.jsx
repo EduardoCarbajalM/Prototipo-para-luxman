@@ -1,19 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Images,
-  ShieldCheck,
-  ScrollText,
-  Activity,
   Upload,
   RefreshCw,
   Trash2,
   CheckCircle2,
   AlertTriangle,
   Download,
-  Database,
-  Mail,
-  Lock,
   FileCheck2,
   RotateCcw,
   Eye,
@@ -306,10 +299,7 @@ function ModuloCatalogoSectores({ alSesionExpirada }) {
 
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
-          <h3 className="fw-bold mb-1 d-flex align-items-center gap-2">
-            <Images size={24} className="text-primary" />
-            <span>Catálogo Visual por Sector</span>
-          </h3>
+          <h3 className="fw-bold mb-1">Catálogo Visual por Sector</h3>
           <p className="text-secondary small mb-0">
             Gestión en vivo de las fotografías del Catálogo de Equipos Fabricados en la Landing Page.
           </p>
@@ -666,10 +656,7 @@ function ModuloSeguridadAccesos({ alSesionExpirada }) {
   return (
     <div className="p-3 p-md-4">
       <div className="mb-4">
-        <h3 className="fw-bold mb-1 d-flex align-items-center gap-2">
-          <ShieldCheck size={24} className="text-primary" />
-          <span>Seguridad y Accesos</span>
-        </h3>
+        <h3 className="fw-bold mb-1">Seguridad y Accesos</h3>
         <p className="text-secondary small mb-0">
           Administración del PIN de acceso del Panel Directivo (<code>/directivo</code>) almacenado
           en PostgreSQL.
@@ -682,10 +669,7 @@ function ModuloSeguridadAccesos({ alSesionExpirada }) {
             <div className="card-body p-4">
               <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <div>
-                  <h5 className="fw-bold mb-1 d-flex align-items-center gap-2">
-                    <Lock size={18} className="text-primary" />
-                    <span>PIN del Director — Ing. Raúl Romero</span>
-                  </h5>
+                  <h5 className="fw-bold mb-1">PIN del Director — Ing. Raúl Romero</h5>
                   <span className="text-secondary small">
                     Última actualización registrada:{' '}
                     <strong>{formatearFechaHora(fechaUltimaActualizacion)}</strong>
@@ -824,10 +808,7 @@ function ModuloBitacoraAuditoria({ alSesionExpirada }) {
     <div className="p-3 p-md-4">
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
-          <h3 className="fw-bold mb-1 d-flex align-items-center gap-2">
-            <ScrollText size={24} className="text-primary" />
-            <span>Bitácora de Auditoría</span>
-          </h3>
+          <h3 className="fw-bold mb-1">Bitácora de Auditoría</h3>
           <p className="text-secondary small mb-0">
             Registro histórico de solo lectura ordenado del evento más reciente al más antiguo.
           </p>
@@ -928,15 +909,14 @@ function ModuloBitacoraAuditoria({ alSesionExpirada }) {
 // ============================================================================
 // MÓDULO 4: ESTADO DEL SISTEMA Y RESPALDO (BACKUP JSON)
 // ============================================================================
-function TarjetaSaludServicio({ icono, datos }) {
+function TarjetaSaludServicio({ datos }) {
   const operativo = Boolean(datos?.operativo);
   const claseEstado = operativo ? 'operativo' : 'error';
 
   return (
     <div className={`lx-health-card ${claseEstado} p-4 shadow-sm`}>
       <div className="d-flex justify-content-between align-items-start gap-2 mb-3">
-        <div className="d-flex align-items-center gap-2">
-          <span className="text-primary">{icono}</span>
+        <div>
           <h6 className="fw-bold mb-0 text-dark">{datos?.servicio || 'Servicio'}</h6>
         </div>
 
@@ -1043,10 +1023,7 @@ function ModuloEstadoYRespaldo({ alSesionExpirada }) {
     <div className="p-3 p-md-4">
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
         <div>
-          <h3 className="fw-bold mb-1 d-flex align-items-center gap-2">
-            <Activity size={24} className="text-primary" />
-            <span>Estado del Sistema y Respaldo</span>
-          </h3>
+          <h3 className="fw-bold mb-1">Estado del Sistema y Respaldo</h3>
           <p className="text-secondary small mb-0">
             Diagnóstico en vivo de infraestructura (PostgreSQL, MongoDB y SMTP) y exportación de
             respaldo comercial.
@@ -1092,22 +1069,13 @@ function ModuloEstadoYRespaldo({ alSesionExpirada }) {
       ) : (
         <div className="row g-3 mb-4">
           <div className="col-md-4">
-            <TarjetaSaludServicio
-              icono={<Database size={20} />}
-              datos={salud?.postgresql}
-            />
+            <TarjetaSaludServicio datos={salud?.postgresql} />
           </div>
           <div className="col-md-4">
-            <TarjetaSaludServicio
-              icono={<Database size={20} />}
-              datos={salud?.mongodb}
-            />
+            <TarjetaSaludServicio datos={salud?.mongodb} />
           </div>
           <div className="col-md-4">
-            <TarjetaSaludServicio
-              icono={<Mail size={20} />}
-              datos={salud?.smtp}
-            />
+            <TarjetaSaludServicio datos={salud?.smtp} />
           </div>
         </div>
       )}
@@ -1340,10 +1308,7 @@ function ModuloActasEntregaAdmin({ alSesionExpirada }) {
     <div className="p-3 p-md-4">
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
-          <h3 className="fw-bold mb-1 d-flex align-items-center gap-2">
-            <FileCheck2 size={24} className="text-primary" />
-            <span>Actas de Entrega Logística</span>
-          </h3>
+          <h3 className="fw-bold mb-1">Actas de Entrega Logística</h3>
           <p className="text-secondary small mb-0">
             Control administrativo exclusivo para enviar a papelera, restaurar o eliminar
             definitivamente actas de entrega registradas.

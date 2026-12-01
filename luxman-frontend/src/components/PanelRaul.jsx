@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Building2,
   AlertTriangle,
   AlertCircle,
   CheckCircle2,
@@ -159,10 +158,7 @@ function DirectorioClientes() {
     <div className="p-3 p-md-4">
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
-          <h3 className="fw-bold mb-1 d-flex align-items-center gap-2">
-            <Building2 size={24} className="text-primary" />
-            <span>Directorio de Clientes</span>
-          </h3>
+          <h3 className="fw-bold mb-1">Directorio de Clientes</h3>
           <p className="text-secondary small mb-0">
             Catálogo real conectado a PostgreSQL con clasificación por sector industrial y datos fiscales/contacto.
           </p>
@@ -1400,10 +1396,7 @@ function SolicitudesClientes({ alSesionExpirada }) {
             <form onSubmit={enviarCorreoSmtp} className="modal-content border-0 shadow-lg">
               <div className="modal-header bg-dark text-white">
                 <div>
-                  <h5 className="modal-title fw-bold mb-0 d-flex align-items-center gap-2">
-                    <Mail size={18} />
-                    <span>Redactar Correo al Cliente</span>
-                  </h5>
+                  <h5 className="modal-title fw-bold mb-0">Redactar Correo al Cliente</h5>
                   <small className="text-white-50">
                     Envío directo mediante SMTP oficial de Equipos Inoxidables Luxman con cotización
                     PDF adjunta
@@ -1764,10 +1757,7 @@ function SolicitudesClientes({ alSesionExpirada }) {
             >
               <div className="modal-header bg-success text-white">
                 <div>
-                  <h5 className="modal-title fw-bold mb-0 d-flex align-items-center gap-2">
-                    <CheckCircle2 size={18} />
-                    <span>Aprobar Solicitud Comercial</span>
-                  </h5>
+                  <h5 className="modal-title fw-bold mb-0">Aprobar Solicitud Comercial</h5>
                   <small className="text-white-50">
                     Conserva su folio único en Ventas y Proyectos e inicia la etapa 1 de fabricación
                   </small>
@@ -1932,10 +1922,7 @@ function SolicitudesClientes({ alSesionExpirada }) {
           <div className="modal-dialog modal-dialog-centered">
             <div className="modal-content border-0 shadow-lg">
               <div className="modal-header bg-danger text-white">
-                <h5 className="modal-title fw-bold mb-0 d-flex align-items-center gap-2">
-                  <AlertCircle size={18} />
-                  <span>Confirmar Rechazo de Solicitud</span>
-                </h5>
+                <h5 className="modal-title fw-bold mb-0">Confirmar Rechazo de Solicitud</h5>
                 <button
                   type="button"
                   className="btn-close btn-close-white"
@@ -1998,13 +1985,10 @@ function SolicitudesClientes({ alSesionExpirada }) {
           <div className="modal-dialog modal-dialog-centered">
             <div className="modal-content border-0 shadow-lg">
               <div className="modal-header bg-dark text-white">
-                <h5 className="modal-title fw-bold mb-0 d-flex align-items-center gap-2">
-                  <Trash2 size={18} />
-                  <span>
-                    {modalEliminarSolicitud.modo === 'vaciar'
-                      ? 'Vaciar Papelera de Solicitudes'
-                      : 'Eliminar Solicitud Definitivamente'}
-                  </span>
+                <h5 className="modal-title fw-bold mb-0">
+                  {modalEliminarSolicitud.modo === 'vaciar'
+                    ? 'Vaciar Papelera de Solicitudes'
+                    : 'Eliminar Solicitud Definitivamente'}
                 </h5>
                 <button
                   type="button"

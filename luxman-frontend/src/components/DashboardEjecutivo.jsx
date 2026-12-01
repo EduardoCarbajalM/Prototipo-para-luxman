@@ -1,13 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
-  Layers,
-  CheckCircle2,
   AlertTriangle,
   Loader2,
   Calendar,
-  Clock,
-  Award,
-  Building2,
   Calculator,
   RotateCcw,
 } from "lucide-react";
@@ -155,10 +150,7 @@ function DashboardEjecutivo({ alCambiarSubmodulo }) {
       {/* ===== ENCABEZADO ===== */}
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
         <div>
-          <h3 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-            <Award size={25} className="text-primary" />
-            <span>Dashboard Ejecutivo</span>
-          </h3>
+          <h3 className="fw-bold text-dark mb-1">Dashboard Ejecutivo</h3>
           <p className="text-secondary small mb-0">
             Indicadores comerciales, carga de fabricación en planta y calendario de entregas en tiempo real.
           </p>
@@ -238,7 +230,6 @@ function DashboardEjecutivo({ alCambiarSubmodulo }) {
                 <span className="text-secondary small fw-semibold text-uppercase">
                   Monto Total Vendido
                 </span>
-                <CheckCircle2 size={18} className="text-success" />
               </div>
               <div className="fs-3 fw-bold text-dark mb-1">
                 {metricas ? formatearMoneda(metricas.monto_total_vendido) : "—"}
@@ -294,7 +285,6 @@ function DashboardEjecutivo({ alCambiarSubmodulo }) {
                 <span className="text-secondary small fw-semibold text-uppercase">
                   Proyectos Activos en Taller
                 </span>
-                <Layers size={18} className="text-primary" />
               </div>
               <div className="display-6 fw-bold text-dark mb-1">
                 {metricas ? metricas.proyectos_activos_taller : "—"}
@@ -324,9 +314,8 @@ function DashboardEjecutivo({ alCambiarSubmodulo }) {
             <div className="card-body p-3 p-md-4">
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <div>
-                  <h5 className="fw-bold text-dark mb-0 d-flex align-items-center gap-2">
-                    <Building2 size={18} className="text-primary" />
-                    <span>Proyectos y Monto por Sector Industrial</span>
+                  <h5 className="fw-bold text-dark mb-0">
+                    Proyectos y Monto por Sector Industrial
                   </h5>
                   <small className="text-secondary">
                     Comparativa de monto vendido vs. monto cotizado por industria
@@ -412,10 +401,7 @@ function DashboardEjecutivo({ alCambiarSubmodulo }) {
           <div className="card shadow-sm border-0 h-100">
             <div className="card-body p-3 p-md-4">
               <div className="mb-3">
-                <h5 className="fw-bold text-dark mb-0 d-flex align-items-center gap-2">
-                  <Layers size={18} className="text-primary" />
-                  <span>Embudo de Etapas de Fabricación</span>
-                </h5>
+                <h5 className="fw-bold text-dark mb-0">Embudo de Etapas de Fabricación</h5>
                 <small className="text-secondary">
                   Distribución actual de los equipos aprobados a lo largo de las 5 fases de planta
                 </small>
@@ -486,10 +472,7 @@ function DashboardEjecutivo({ alCambiarSubmodulo }) {
         <div className="card-body p-3 p-md-4">
           <div className="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
             <div>
-              <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                <Clock size={19} className="text-primary" />
-                <span>Próximas Entregas Comprometidas</span>
-              </h5>
+              <h5 className="fw-bold text-dark mb-1">Próximas Entregas Comprometidas</h5>
               <small className="text-secondary">
                 Proyectos aprobados en curso que aún no han sido marcados como Entregados.
               </small>

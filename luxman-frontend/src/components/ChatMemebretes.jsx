@@ -13,7 +13,6 @@ import {
   EyeOff,
   AlertCircle,
   Loader2,
-  Building2,
   CheckCircle2,
   FileCheck2,
   Trash2,
@@ -424,7 +423,6 @@ function VistaChat() {
           <div className="mb-modal-tarjeta" onClick={(e) => e.stopPropagation()}>
             <div className="mb-modal-cabecera">
               <div className="mb-modal-titulo">
-                <UserPlus size={18} strokeWidth={2.2} />
                 <span>Agregar nuevo cliente</span>
               </div>
               <button
@@ -922,12 +920,7 @@ export default function ChatMemebretes() {
     <div className="mb-app">
       <header className="mb-header">
         <div className="mb-marca">
-          <div className="mb-logo">
-            <Building2 size={20} strokeWidth={2.2} />
-          </div>
-          <div>
-            <h1>Generador de Membretes</h1>
-          </div>
+          <h1>Generador de Membretes</h1>
         </div>
         <nav className="mb-nav" aria-label="Navegación de membretes">
           <button
