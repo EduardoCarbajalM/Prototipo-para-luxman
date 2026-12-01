@@ -16,7 +16,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { URL_BASE } from "../api";
+import { URL_BASE } from "../../services/api";
 
 const URL_PROYECTOS = `${URL_BASE}/api/proyectos_venta`;
 const URL_CLIENTES = `${URL_BASE}/api/clientes`;

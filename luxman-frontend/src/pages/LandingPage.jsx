@@ -17,7 +17,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import './LandingPage.css';
-import { URL_BASE } from '../api';
+import { URL_BASE } from '../services/api';
 
 const URL_SOLICITUDES = `${URL_BASE}/api/solicitudes`;
 const URL_SEGUIMIENTO = `${URL_BASE}/api/proyectos_venta/seguimiento`;

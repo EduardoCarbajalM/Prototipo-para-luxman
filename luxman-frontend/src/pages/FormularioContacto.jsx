@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Send, Loader2, CheckCircle2, AlertTriangle, ShieldCheck, Clock } from 'lucide-react';
 import './LandingPage.css';
-import { URL_BASE } from '../api';
+import { URL_BASE } from '../services/api';
 
 const URL_API = `${URL_BASE}/api/solicitudes`;
 
