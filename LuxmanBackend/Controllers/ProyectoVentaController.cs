@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using LuxmanErp.Models;
 using LuxmanErp.Services;
@@ -9,6 +10,10 @@ namespace LuxmanErp.Controllers
     [Route("api/proyectos_venta")]
     public class ProyectoVentaController : ControllerBase
     {
+        private static readonly Regex RegexFolioEstricto = new(
+            @"^LUX-\d{4}-\d{3}$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
         private readonly ProyectoVentaService servicioProyectos;
         private readonly FacturaPdfService servicioFacturaPdf;
 
@@ -47,15 +52,26 @@ namespace LuxmanErp.Controllers
         }
 
         // endpoint publico sin autenticacion (consulta por folio en proyectos_venta y solicitudes_contacto)
-        [HttpGet("seguimiento/{folio}")]
-        public IActionResult SeguimientoPublico(string folio)
+        [HttpGet("seguimiento/{folio?}")]
+        public IActionResult SeguimientoPublico(string? folio)
         {
+            if (string.IsNullOrEmpty(folio) ||
+                folio.Length != 12 ||
+                !RegexFolioEstricto.IsMatch(folio))
+            {
+                return BadRequest("Formato de folio inválido");
+            }
+
             try
             {
                 var info = servicioProyectos.ObtenerSeguimientoPublico(folio);
                 if (info == null)
                     return NotFound("No se encontró ninguna solicitud ni pedido registrado con ese folio.");
                 return Ok(info);
+            }
+            catch (ArgumentException errorFormato)
+            {
+                return BadRequest(errorFormato.Message);
             }
             catch (Exception)
             {

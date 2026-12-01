@@ -1004,57 +1004,45 @@ namespace LuxmanErp.Services
             return cmd.ExecuteNonQuery() > 0;
         }
 
+        private static readonly Regex RegexFolioSeguimientoEstricto = new(
+            @"^LUX-\d{4}-\d{3}$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
         // consulta publica de seguimiento: primero busca en proyectos_venta y, si no existe, en solicitudes_contacto
         public SeguimientoPublicoProyectoDTO? ObtenerSeguimientoPublico(string? folioTexto)
         {
-            if (string.IsNullOrWhiteSpace(folioTexto)) return null;
-            string limpio = folioTexto.Trim().ToUpperInvariant();
-
-            int? numeroBuscado = null;
-            int? anioBuscado = null;
-            string? folioCanonico = null;
-
-            var matchLux = Regex.Match(limpio, @"^(?:LUX[-_\s]?)?(?<anio>20\d{2})[-_\s](?<num>\d+)$");
-            if (matchLux.Success)
+            if (string.IsNullOrEmpty(folioTexto) ||
+                folioTexto.Length != 12 ||
+                !RegexFolioSeguimientoEstricto.IsMatch(folioTexto))
             {
-                anioBuscado = int.Parse(matchLux.Groups["anio"].Value, CultureInfo.InvariantCulture);
-                numeroBuscado = int.Parse(matchLux.Groups["num"].Value, CultureInfo.InvariantCulture);
-                folioCanonico = $"LUX-{anioBuscado.Value}-{numeroBuscado.Value:D3}";
-            }
-            else if (int.TryParse(Regex.Replace(limpio, @"\D", ""), out int soloNumero) && soloNumero > 0)
-            {
-                numeroBuscado = soloNumero;
+                throw new ArgumentException("Formato de folio inválido");
             }
 
-            if (numeroBuscado == null && string.IsNullOrWhiteSpace(folioCanonico))
-                return null;
+            string folioNormalizado = folioTexto.ToUpperInvariant();
+            int anioBuscado = int.Parse(folioNormalizado.Substring(4, 4), CultureInfo.InvariantCulture);
+            int numeroBuscado = int.Parse(folioNormalizado.Substring(9, 3), CultureInfo.InvariantCulture);
 
             using var conexion = new NpgsqlConnection(cadenaConexion);
             conexion.Open();
             AsegurarTabla(conexion);
 
-            // 1. Buscar primero en proyectos_venta (proyectos ya aprobados / registrados en ventas)
-            string sqlProyecto = @"
+            // 1. Buscar primero en proyectos_venta usando exclusivamente parametros de Npgsql (@folio, @numero_folio, @anio)
+            const string sqlProyecto = @"
                 SELECT numero_folio, folio, nombre_proyecto, estado_venta, etapa_fabricacion, fecha_compromiso_entrega, fecha_creacion
                 FROM proyectos_venta
                 WHERE NOT COALESCE(eliminado, FALSE)
                   AND (
-                      (@folio_canonico <> '' AND UPPER(TRIM(COALESCE(folio, ''))) = @folio_canonico)
-                      OR (
-                          numero_folio = @numero_folio"
-                + (anioBuscado.HasValue ? " AND EXTRACT(YEAR FROM fecha_creacion) = @anio" : "")
-                + @"
-                      )
+                      UPPER(TRIM(COALESCE(folio, ''))) = @folio
+                      OR (numero_folio = @numero_folio AND EXTRACT(YEAR FROM fecha_creacion) = @anio)
                   )
                 ORDER BY CASE WHEN estado_venta = 'APROBADO' THEN 0 ELSE 1 END, fecha_creacion DESC
                 LIMIT 1;";
 
             using (var cmdProy = new NpgsqlCommand(sqlProyecto, conexion))
             {
-                cmdProy.Parameters.AddWithValue("folio_canonico", folioCanonico ?? "");
-                cmdProy.Parameters.AddWithValue("numero_folio", numeroBuscado ?? -1);
-                if (anioBuscado.HasValue)
-                    cmdProy.Parameters.AddWithValue("anio", anioBuscado.Value);
+                cmdProy.Parameters.AddWithValue("folio", folioNormalizado);
+                cmdProy.Parameters.AddWithValue("numero_folio", numeroBuscado);
+                cmdProy.Parameters.AddWithValue("anio", anioBuscado);
 
                 using var lectorProy = cmdProy.ExecuteReader();
                 if (lectorProy.Read())
@@ -1112,28 +1100,21 @@ namespace LuxmanErp.Services
                 }
             }
 
-            // 2. Si no esta en proyectos_venta, buscar en solicitudes_contacto (PENDIENTE o RECHAZADA)
-            string patronSufijo = numeroBuscado.HasValue
-                ? (anioBuscado.HasValue ? $"^LUX-{anioBuscado.Value}-0*{numeroBuscado.Value}$" : $"-0*{numeroBuscado.Value}$")
-                : "";
-
-            using (var cmdSol = new NpgsqlCommand(@"
+            // 2. Si no esta en proyectos_venta, buscar en solicitudes_contacto usando exclusivamente @folio
+            const string sqlSolicitud = @"
                 SELECT folio, tipo_equipo, sector,
                        COALESCE(NULLIF(TRIM(estado_solicitud), ''),
                                 CASE WHEN COALESCE(atendida, FALSE) THEN 'APROBADA' ELSE 'PENDIENTE' END) AS estado_norm
                 FROM solicitudes_contacto
                 WHERE NOT COALESCE(eliminada, FALSE)
                   AND folio IS NOT NULL
-                  AND TRIM(folio) <> ''
-                  AND (
-                      (@folio_canonico <> '' AND UPPER(TRIM(folio)) = @folio_canonico)
-                      OR (@patron_sufijo <> '' AND UPPER(TRIM(folio)) ~ @patron_sufijo)
-                  )
+                  AND UPPER(TRIM(folio)) = @folio
                 ORDER BY id_solicitud DESC
-                LIMIT 1;", conexion))
+                LIMIT 1;";
+
+            using (var cmdSol = new NpgsqlCommand(sqlSolicitud, conexion))
             {
-                cmdSol.Parameters.AddWithValue("folio_canonico", folioCanonico ?? "");
-                cmdSol.Parameters.AddWithValue("patron_sufijo", patronSufijo);
+                cmdSol.Parameters.AddWithValue("folio", folioNormalizado);
 
                 using var lectorSol = cmdSol.ExecuteReader();
                 if (lectorSol.Read())
