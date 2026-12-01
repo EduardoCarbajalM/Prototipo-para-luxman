@@ -1,38 +1,41 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { URL_BASE, guardarTokenSistemaAdmin } from '../api';
+import { URL_BASE, guardarTokenAdmin } from '../../services/api';
 
-function AccesoSistemaAdmin({ alAccesoCorrecto, alVolver }) {
-  const [contrasena, setContrasena] = useState('');
+function AccesoAdmin({ alAccesoCorrecto, alVolver }) {
+  const [pin, setPin] = useState('');
   const [mensajeError, setMensajeError] = useState('');
   const [validando, setValidando] = useState(false);
   const mostrarError = mensajeError !== '';
 
-  const manejarCambioContrasena = (evento) => {
-    setContrasena(evento.target.value);
+  // Solo deja escribir números y máximo 5 dígitos
+  const manejarCambioPin = (evento) => {
+    const soloNumeros = evento.target.value.replace(/\D/g, '').slice(0, 5);
+    setPin(soloNumeros);
     setMensajeError('');
   };
 
+  // El PIN se valida en el servidor, que devuelve un token de sesión
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
-    if (!contrasena.trim()) return;
-
     setValidando(true);
+
     try {
-      const respuesta = await fetch(`${URL_BASE}/api/admin/login`, {
+      const respuesta = await fetch(`${URL_BASE}/api/directivo/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contrasena }),
+        body: JSON.stringify({ pin }),
       });
 
       if (respuesta.status === 401) {
-        setMensajeError('Contraseña incorrecta. Verifica tus credenciales.');
-        setContrasena('');
+        setMensajeError('PIN incorrecto. Inténtalo de nuevo.');
+        setPin('');
       } else if (!respuesta.ok) {
         setMensajeError('Error del servidor. Inténtalo más tarde.');
       } else {
         const { token } = await respuesta.json();
-        guardarTokenSistemaAdmin(token);
+        guardarTokenAdmin(token);
+        // Le avisa a App.jsx que cambie el estado para mostrar el Panel
         alAccesoCorrecto();
       }
     } catch {
@@ -55,19 +58,24 @@ function AccesoSistemaAdmin({ alAccesoCorrecto, alVolver }) {
         transition={{ duration: 0.6, ease: 'easeOut' }}
       >
         <div className="card-body p-4 p-md-5 text-center">
-          <h2 className="fw-bold mt-0 mb-2">Panel de Administrador</h2>
-          <p className="text-secondary mb-4">Acceso exclusivo — Equipo Linuxeros</p>
+          <h2 className="fw-bold mt-0 mb-2">Panel Directivo</h2>
+          <p className="text-secondary mb-4">
+            Bienvenido, Ing. Raúl Romero. Ingresa tu PIN de 5 dígitos.
+          </p>
 
           <form onSubmit={manejarEnvio}>
             <input
               type="password"
-              autoComplete="current-password"
+              inputMode="numeric"
+              autoComplete="off"
               autoFocus
-              value={contrasena}
-              onChange={manejarCambioContrasena}
-              placeholder="Contraseña de administrador"
-              aria-label="Contraseña de administrador"
-              className="form-control form-control-lg bg-dark text-white border-secondary text-center fw-semibold mb-3"
+              maxLength={5}
+              value={pin}
+              onChange={manejarCambioPin}
+              placeholder="•••••"
+              aria-label="PIN de 5 dígitos"
+              className="form-control form-control-lg bg-dark text-white border-secondary text-center fs-1 fw-bold mb-3"
+              style={{ letterSpacing: '0.6rem' }}
             />
 
             {mostrarError && (
@@ -84,7 +92,7 @@ function AccesoSistemaAdmin({ alAccesoCorrecto, alVolver }) {
             <button
               type="submit"
               className="btn btn-primary btn-lg w-100 fw-bold mb-2"
-              disabled={!contrasena.trim() || validando}
+              disabled={pin.length !== 5 || validando}
             >
               {validando ? 'Validando...' : 'Ingresar'}
             </button>
@@ -103,4 +111,4 @@ function AccesoSistemaAdmin({ alAccesoCorrecto, alVolver }) {
   );
 }
 
-export default AccesoSistemaAdmin;
+export default AccesoAdmin;

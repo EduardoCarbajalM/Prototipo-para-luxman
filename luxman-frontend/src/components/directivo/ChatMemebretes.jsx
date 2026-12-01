@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import './ChatMemebretes.css';
-import { URL_BASE } from '../api';
+import { URL_BASE } from '../../services/api';
 
 const OPCION_NUEVO_CLIENTE = '__NUEVO_CLIENTE__';
 const SECTORES_DIRECTORIO = [

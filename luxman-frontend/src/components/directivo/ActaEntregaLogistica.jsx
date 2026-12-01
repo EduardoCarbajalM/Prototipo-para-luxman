@@ -11,7 +11,7 @@ import {
   Building2,
   Calendar,
 } from "lucide-react";
-import { URL_BASE, obtenerTokenAdmin } from "../api";
+import { URL_BASE, obtenerTokenAdmin } from "../../services/api";
 
 const URL_ACTAS = `${URL_BASE}/api/actas_entrega`;
 const URL_PROYECTOS = `${URL_BASE}/api/proyectos_venta`;

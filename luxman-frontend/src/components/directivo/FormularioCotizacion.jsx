@@ -18,8 +18,8 @@ import {
   Building2,
   Eye,
 } from "lucide-react";
-import "./LandingPage.css";
-import { URL_BASE } from "../api";
+import "../../pages/LandingPage.css";
+import { URL_BASE } from "../../services/api";
 import Planos from "./Planos";
 
 const URL_API_CALCULOS = `${URL_BASE}/api/calculos_tanques`;

@@ -11,7 +11,7 @@ import {
   Calculator,
   RotateCcw,
 } from "lucide-react";
-import { URL_BASE } from "../api";
+import { URL_BASE } from "../../services/api";
 
 const URL_METRICAS = `${URL_BASE}/api/dashboard/metricas`;
 

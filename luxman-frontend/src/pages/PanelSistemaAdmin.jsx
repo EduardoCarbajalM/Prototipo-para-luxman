@@ -19,7 +19,7 @@ import {
   Eye,
   FileDown,
 } from 'lucide-react';
-import { URL_BASE, obtenerTokenSistemaAdmin } from '../api';
+import { URL_BASE, obtenerTokenSistemaAdmin } from '../services/api';
 import './PanelSistemaAdmin.css';
 
 const SECTORES_OFICIALES = [

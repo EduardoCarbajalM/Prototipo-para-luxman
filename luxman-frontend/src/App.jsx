@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import LandingPage from './components/LandingPage';
-import ChatMemebretes from './components/ChatMemebretes';
-import AccesoAdmin from './components/AccesoAdmin';
-import PanelRaul from './components/PanelRaul';
-import AccesoSistemaAdmin from './components/AccesoSistemaAdmin';
-import PanelSistemaAdmin from './components/PanelSistemaAdmin';
+import LandingPage from './pages/LandingPage';
+import ChatMemebretes from './components/directivo/ChatMemebretes';
+import AccesoAdmin from './components/auth/AccesoAdmin';
+import PanelRaul from './pages/PanelRaul';
+import AccesoSistemaAdmin from './components/auth/AccesoSistemaAdmin';
+import PanelSistemaAdmin from './pages/PanelSistemaAdmin';
 import {
   URL_BASE,
   obtenerTokenAdmin,
@@ -13,7 +13,7 @@ import {
   obtenerTokenSistemaAdmin,
   tieneSesionSistemaAdminActiva,
   borrarTokenSistemaAdmin,
-} from './api';
+} from './services/api';
 
 function detectarRutaActual() {
   const ruta = ((window.location.pathname || '/').replace(/\/+$/, '') || '/').toLowerCase();

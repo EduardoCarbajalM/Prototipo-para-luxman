@@ -17,12 +17,12 @@ import {
   Upload,
   Search,
 } from 'lucide-react';
-import DashboardEjecutivo from './DashboardEjecutivo';
-import FormularioCotizacion from './FormularioCotizacion';
-import ChatMemebretes from './ChatMemebretes';
-import VentasProyectos, { SECTORES_LUXMAN } from './VentasProyectos';
-import ActaEntregaLogistica from './ActaEntregaLogistica';
-import { URL_BASE, obtenerTokenAdmin } from '../api';
+import DashboardEjecutivo from '../components/directivo/DashboardEjecutivo';
+import FormularioCotizacion from '../components/directivo/FormularioCotizacion';
+import ChatMemebretes from '../components/directivo/ChatMemebretes';
+import VentasProyectos, { SECTORES_LUXMAN } from '../components/directivo/VentasProyectos';
+import ActaEntregaLogistica from '../components/directivo/ActaEntregaLogistica';
+import { URL_BASE, obtenerTokenAdmin } from '../services/api';
 
 // ---------- SUBMÓDULO 6: DIRECTORIO DE CLIENTES (POSTGRESQL REAL) ----------
 function DirectorioClientes() {
