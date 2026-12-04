@@ -311,7 +311,7 @@ function FormularioCotizacion({ alVolver }) {
   // ===== CARGA DE CLIENTES E HISTORIAL DESDE POSTGRESQL =====
   const cargarClientes = useCallback(async () => {
     try {
-      const respuesta = await fetch(URL_API_CLIENTES);
+      const respuesta = await fetch(URL_API_CLIENTES, { cache: "no-store" });
       if (!respuesta.ok) return;
       const datos = await respuesta.json();
       if (Array.isArray(datos)) setClientes(datos);
@@ -343,9 +343,25 @@ function FormularioCotizacion({ alVolver }) {
   }, []);
 
   useEffect(() => {
-    cargarClientes();
     cargarHistorial();
+    const recargarEnFoco = () => {
+      if (document.visibilityState === "visible") {
+        cargarClientes();
+      }
+    };
+    window.addEventListener("focus", recargarEnFoco);
+    document.addEventListener("visibilitychange", recargarEnFoco);
+    return () => {
+      window.removeEventListener("focus", recargarEnFoco);
+      document.removeEventListener("visibilitychange", recargarEnFoco);
+    };
   }, [cargarClientes, cargarHistorial]);
+
+  useEffect(() => {
+    if (pestanaActiva === "calculo") {
+      cargarClientes();
+    }
+  }, [pestanaActiva, cargarClientes]);
 
   // ===== MANEJADORES DE MODO Y MATERIALES =====
   const cambiarModoCalculo = (nuevoModo) => {
@@ -1336,6 +1352,7 @@ function FormularioCotizacion({ alVolver }) {
                       name="id_cliente"
                       className="form-select"
                       value={id_cliente}
+                      onFocus={cargarClientes}
                       onChange={(e) => {
                         setIdCliente(e.target.value);
                         setErrorCliente("");

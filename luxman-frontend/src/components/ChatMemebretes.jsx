@@ -30,7 +30,11 @@ const SECTORES_DIRECTORIO = [
   'Farmacéutica',
   'Cosmética',
   'Química',
-  'Tratamiento de Aguas',
+  'Petroquímica',
+  'Tratamiento de aguas',
+  'Minería',
+  'Energía',
+  'Construcción Industrial',
   'Otro',
 ];
 const REGEX_INSTRUCCION_CORRECCION =
@@ -156,7 +160,7 @@ function VisorPdf({ url, nombre }) {
   );
 }
 
-function VistaChat() {
+function VistaChat({ activa = true }) {
   const [listaMensajes, setListaMensajes] = useState([MENSAJE_BIENVENIDA]);
   const [textoEntrada, setTextoEntrada] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -188,7 +192,7 @@ function VistaChat() {
   const cargarClientesDirectorio = useCallback(async () => {
     setCargandoClientes(true);
     try {
-      const respuesta = await fetch(`${URL_BASE}/api/clientes`);
+      const respuesta = await fetch(`${URL_BASE}/api/clientes`, { cache: 'no-store' });
       if (!respuesta.ok) return;
       const datos = await respuesta.json();
       setClientes(Array.isArray(datos) ? datos : []);
@@ -200,7 +204,23 @@ function VistaChat() {
   }, []);
 
   useEffect(() => {
-    cargarClientesDirectorio();
+    if (activa) {
+      cargarClientesDirectorio();
+    }
+  }, [activa, cargarClientesDirectorio]);
+
+  useEffect(() => {
+    const recargarEnFoco = () => {
+      if (document.visibilityState === 'visible') {
+        cargarClientesDirectorio();
+      }
+    };
+    window.addEventListener('focus', recargarEnFoco);
+    document.addEventListener('visibilitychange', recargarEnFoco);
+    return () => {
+      window.removeEventListener('focus', recargarEnFoco);
+      document.removeEventListener('visibilitychange', recargarEnFoco);
+    };
   }, [cargarClientesDirectorio]);
 
   useEffect(() => {
@@ -361,6 +381,7 @@ function VistaChat() {
                 ref={refSelectorCliente}
                 className="mb-destinatario-select"
                 value={clienteSeleccionado}
+                onFocus={cargarClientesDirectorio}
                 onChange={manejarCambioSelectorCliente}
                 disabled={enviando}
               >
@@ -955,7 +976,7 @@ export default function ChatMemebretes() {
 
       <main className="mb-main">
         <section className="mb-seccion" hidden={pestanaActual !== 'generar'}>
-          <VistaChat />
+          <VistaChat activa={pestanaActual === 'generar'} />
         </section>
         {pestanaActual === 'historial' && (
           <section className="mb-seccion mb-scroll">

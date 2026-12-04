@@ -194,7 +194,15 @@ const OPCIONES_SECTOR_CHAT = [
   'Farmacéutica',
   'Cosmética',
   'Química',
-  'Otro',
+  'Otros',
+];
+
+const SUBSECTORES_OTROS_CHAT = [
+  'Petroquímica',
+  'Tratamiento de aguas',
+  'Minería',
+  'Energía',
+  'Construcción Industrial',
 ];
 
 const OPCIONES_EQUIPO_CHAT = [
@@ -408,7 +416,17 @@ function VentanaAsistenteBlanca({
   compacto = false,
 }) {
   const [avisoPaso3, setAvisoPaso3] = useState('');
+  const [mostrarSubsectoresOtros, setMostrarSubsectoresOtros] = useState(false);
   const inputPersonalizadoRef = useRef(null);
+
+  useEffect(() => {
+    if (!datosChat.sector) {
+      setMostrarSubsectoresOtros(false);
+    }
+  }, [datosChat.sector]);
+
+  const otrosDesplegado =
+    mostrarSubsectoresOtros || SUBSECTORES_OTROS_CHAT.includes(datosChat.sector);
 
   const sugerenciasProducto = obtenerSugerenciasProductos(
     datosChat.sector,
@@ -725,21 +743,63 @@ function VentanaAsistenteBlanca({
                 <div className="lx-chat-stage">
                   <div className="lx-chat-question">1. Selecciona el sector industrial</div>
                   <div className="lx-chat-grid lx-chat-grid-spacious">
-                    {OPCIONES_SECTOR_CHAT.map((sec) => (
-                      <button
-                        key={sec}
-                        type="button"
-                        className={`lx-chat-choice ${datosChat.sector === sec ? 'activo' : ''}`}
-                        onClick={() => {
-                          setDatosChat((prev) => ({ ...prev, sector: sec }));
-                          setPaso(2);
-                        }}
-                      >
-                        <span>{sec}</span>
-                        <ChevronRight size={15} />
-                      </button>
-                    ))}
+                    {OPCIONES_SECTOR_CHAT.map((sec) => {
+                      const esOpcionOtros = sec === 'Otros';
+                      const estaActivo = esOpcionOtros
+                        ? otrosDesplegado
+                        : datosChat.sector === sec && !mostrarSubsectoresOtros;
+
+                      return (
+                        <button
+                          key={sec}
+                          type="button"
+                          className={`lx-chat-choice ${estaActivo ? 'activo' : ''}`}
+                          onClick={() => {
+                            if (esOpcionOtros) {
+                              setMostrarSubsectoresOtros(true);
+                              if (!SUBSECTORES_OTROS_CHAT.includes(datosChat.sector)) {
+                                setDatosChat((prev) => ({ ...prev, sector: '' }));
+                              }
+                              return;
+                            }
+                            setMostrarSubsectoresOtros(false);
+                            setDatosChat((prev) => ({ ...prev, sector: sec }));
+                            setPaso(2);
+                          }}
+                        >
+                          <span>{sec}</span>
+                          <ChevronRight size={15} />
+                        </button>
+                      );
+                    })}
                   </div>
+
+                  {otrosDesplegado && (
+                    <div className="lx-subsector-box">
+                      <div className="lx-subsector-label">
+                        Selecciona el sector específico:
+                      </div>
+                      <div className="lx-subsector-chips">
+                        {SUBSECTORES_OTROS_CHAT.map((subsec) => (
+                          <button
+                            key={subsec}
+                            type="button"
+                            className={`lx-subsector-chip ${
+                              datosChat.sector === subsec ? 'activo' : ''
+                            }`}
+                            onClick={() => {
+                              setMostrarSubsectoresOtros(true);
+                              setDatosChat((prev) => ({ ...prev, sector: subsec }));
+                              setPaso(2);
+                            }}
+                          >
+                            <span>{subsec}</span>
+                            <ChevronRight size={14} />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -26,7 +26,11 @@ export const SECTORES_LUXMAN = [
   "Farmacéutica",
   "Cosmética",
   "Química",
-  "Tratamiento de Aguas",
+  "Petroquímica",
+  "Tratamiento de aguas",
+  "Minería",
+  "Energía",
+  "Construcción Industrial",
   "Otro",
 ];
 

@@ -20,20 +20,63 @@ namespace LuxmanErp.Services
                 ?? throw new InvalidOperationException("No se encontro la cadena de conexion en el appsettings.");
         }
 
-        // genera el siguiente folio consecutivo LUX-YYYY-NNN sin duplicados entre proyectos_venta y solicitudes_contacto
+        // genera el siguiente folio consecutivo LUX-YYYY-NNN y registra automaticamente al cliente en la tabla clientes si no existe su correo
         public (int IdSolicitud, string Folio) Guardar(SolicitudContactoDTO datos)
         {
             using var conexion = new NpgsqlConnection(cadenaConexion);
             conexion.Open();
             AsegurarTabla(conexion);
 
+            string nombreLimpio = datos.Nombre!.Trim();
+            string? empresaLimpia = string.IsNullOrWhiteSpace(datos.Empresa) ? null : datos.Empresa.Trim();
+            string correoLimpio = datos.Correo!.Trim();
+            string telefonoLimpio = datos.Telefono!.Trim();
             string? sectorNormalizado = string.IsNullOrWhiteSpace(datos.Sector)
                 ? null
                 : ClienteService.NormalizarSector(datos.Sector);
+            string sectorCliente = sectorNormalizado ?? "Otro";
+            string nombreClienteAlta = !string.IsNullOrWhiteSpace(empresaLimpia)
+                ? empresaLimpia!
+                : nombreLimpio;
 
             DateTime ahora = MemebretePdfService.AhoraMexico();
 
             using var transaccion = conexion.BeginTransaction();
+
+            // 1. Alta automatica en directorio global de clientes si aun no existe ese correo (insensible a mayusculas/minusculas)
+            const string sqlExisteCliente = @"
+                SELECT 1
+                FROM clientes
+                WHERE correo IS NOT NULL
+                  AND LOWER(TRIM(correo)) = LOWER(TRIM(@correo))
+                LIMIT 1;";
+
+            bool existeCliente;
+            using (var cmdExisteCliente = new NpgsqlCommand(sqlExisteCliente, conexion, transaccion))
+            {
+                cmdExisteCliente.Parameters.AddWithValue("correo", correoLimpio);
+                existeCliente = cmdExisteCliente.ExecuteScalar() != null;
+            }
+
+            if (!existeCliente)
+            {
+                const string sqlInsertarCliente = @"
+                    INSERT INTO clientes (
+                        nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta
+                    )
+                    VALUES (
+                        @nombre_cliente, @sector, NULL, @telefono, @correo, FALSE, NOW()
+                    );";
+
+                using var cmdInsertarCliente = new NpgsqlCommand(sqlInsertarCliente, conexion, transaccion);
+                cmdInsertarCliente.Parameters.AddWithValue("nombre_cliente", nombreClienteAlta);
+                cmdInsertarCliente.Parameters.AddWithValue("sector", sectorCliente);
+                cmdInsertarCliente.Parameters.AddWithValue("telefono", telefonoLimpio);
+                cmdInsertarCliente.Parameters.AddWithValue("correo", correoLimpio);
+                cmdInsertarCliente.ExecuteNonQuery();
+            }
+
+            // 2. Registro de la solicitud con folio consecutivo LUX-YYYY-NNN
             var (_, folioGenerado) = ProyectoVentaService.ObtenerSiguienteFolioConsecutivoGlobal(
                 conexion,
                 ahora,
@@ -51,10 +94,10 @@ namespace LuxmanErp.Services
                 RETURNING id_solicitud;", conexion, transaccion);
 
             comando.Parameters.AddWithValue("folio", folioGenerado);
-            comando.Parameters.AddWithValue("nombre", datos.Nombre!.Trim());
-            comando.Parameters.AddWithValue("empresa", (object?)datos.Empresa?.Trim() ?? DBNull.Value);
-            comando.Parameters.AddWithValue("correo", datos.Correo!.Trim());
-            comando.Parameters.AddWithValue("telefono", datos.Telefono!.Trim());
+            comando.Parameters.AddWithValue("nombre", nombreLimpio);
+            comando.Parameters.AddWithValue("empresa", (object?)empresaLimpia ?? DBNull.Value);
+            comando.Parameters.AddWithValue("correo", correoLimpio);
+            comando.Parameters.AddWithValue("telefono", telefonoLimpio);
             comando.Parameters.AddWithValue("sector", (object?)sectorNormalizado ?? DBNull.Value);
             comando.Parameters.AddWithValue("tipo_equipo", (object?)datos.TipoEquipo?.Trim() ?? DBNull.Value);
             comando.Parameters.AddWithValue("mensaje", (object?)datos.Mensaje?.Trim() ?? DBNull.Value);

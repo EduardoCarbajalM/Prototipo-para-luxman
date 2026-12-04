@@ -18,7 +18,11 @@ namespace LuxmanErp.Services
             "Farmacéutica",
             "Cosmética",
             "Química",
-            "Tratamiento de Aguas",
+            "Petroquímica",
+            "Tratamiento de aguas",
+            "Minería",
+            "Energía",
+            "Construcción Industrial",
             "Otro"
         };
 
@@ -39,9 +43,16 @@ namespace LuxmanErp.Services
         {
             if (string.IsNullOrWhiteSpace(sector)) return "Otro";
             string limpio = sector.Trim();
+            if (string.Equals(limpio, "Otros", StringComparison.OrdinalIgnoreCase))
+                return "Otro";
+
             var coincidencia = SectoresValidos.FirstOrDefault(
                 s => string.Equals(s, limpio, StringComparison.OrdinalIgnoreCase));
             if (coincidencia != null) return coincidencia;
+
+            if (limpio.Contains("petroquim", StringComparison.OrdinalIgnoreCase) ||
+                limpio.Contains("petroquím", StringComparison.OrdinalIgnoreCase))
+                return "Petroquímica";
 
             if (limpio.Contains("aliment", StringComparison.OrdinalIgnoreCase) ||
                 limpio.Contains("lact", StringComparison.OrdinalIgnoreCase) ||
@@ -58,7 +69,13 @@ namespace LuxmanErp.Services
                 limpio.Contains("quím", StringComparison.OrdinalIgnoreCase))
                 return "Química";
             if (limpio.Contains("agua", StringComparison.OrdinalIgnoreCase))
-                return "Tratamiento de Aguas";
+                return "Tratamiento de aguas";
+            if (limpio.Contains("miner", StringComparison.OrdinalIgnoreCase))
+                return "Minería";
+            if (limpio.Contains("energ", StringComparison.OrdinalIgnoreCase))
+                return "Energía";
+            if (limpio.Contains("construc", StringComparison.OrdinalIgnoreCase))
+                return "Construcción Industrial";
 
             return "Otro";
         }
@@ -198,14 +215,17 @@ namespace LuxmanErp.Services
             conexion.Open();
             AsegurarTablaYSemilla(conexion);
 
-            // si el cliente ya existe por nombre, completa datos faltantes y lo devuelve sin duplicar
+            // si el cliente ya existe por correo o por nombre, completa datos faltantes y lo devuelve sin duplicar
             int? idExistente = null;
             using (var buscar = new NpgsqlCommand(@"
                 SELECT id_cliente FROM clientes
-                WHERE LOWER(TRIM(nombre_cliente)) = LOWER(@nombre_cliente)
+                WHERE (@correo IS NOT NULL AND correo IS NOT NULL AND LOWER(TRIM(correo)) = LOWER(TRIM(@correo)))
+                   OR LOWER(TRIM(nombre_cliente)) = LOWER(@nombre_cliente)
+                ORDER BY CASE WHEN @correo IS NOT NULL AND correo IS NOT NULL AND LOWER(TRIM(correo)) = LOWER(TRIM(@correo)) THEN 0 ELSE 1 END, id_cliente ASC
                 LIMIT 1;", conexion))
             {
                 buscar.Parameters.AddWithValue("nombre_cliente", nombreLimpio);
+                buscar.Parameters.AddWithValue("correo", (object?)correoLimpio ?? DBNull.Value);
                 object? enc = buscar.ExecuteScalar();
                 if (enc != null) idExistente = Convert.ToInt32(enc);
             }

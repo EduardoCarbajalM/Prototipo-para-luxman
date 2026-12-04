@@ -46,7 +46,7 @@ function DirectorioClientes() {
   const cargarClientes = useCallback(async () => {
     setCargando(true);
     try {
-      const respuesta = await fetch(`${URL_BASE}/api/clientes`);
+      const respuesta = await fetch(`${URL_BASE}/api/clientes`, { cache: 'no-store' });
       if (!respuesta.ok) throw new Error();
       const datos = await respuesta.json();
       setClientes(Array.isArray(datos) ? datos : []);
@@ -60,6 +60,17 @@ function DirectorioClientes() {
 
   useEffect(() => {
     cargarClientes();
+    const recargarEnFoco = () => {
+      if (document.visibilityState === 'visible') {
+        cargarClientes();
+      }
+    };
+    window.addEventListener('focus', recargarEnFoco);
+    document.addEventListener('visibilitychange', recargarEnFoco);
+    return () => {
+      window.removeEventListener('focus', recargarEnFoco);
+      document.removeEventListener('visibilitychange', recargarEnFoco);
+    };
   }, [cargarClientes]);
 
   const abrirNuevo = () => {
@@ -144,7 +155,9 @@ function DirectorioClientes() {
   };
 
   const clientesFiltrados = clientes.filter((cl) => {
-    const cumpleSector = sectorFiltro === 'Todos' || (cl.sector || 'Otro') === sectorFiltro;
+    const cumpleSector =
+      sectorFiltro === 'Todos' ||
+      (cl.sector || 'Otro').toLowerCase() === sectorFiltro.toLowerCase();
     const termino = busqueda.trim().toLowerCase();
     const cumpleBusqueda =
       !termino ||
