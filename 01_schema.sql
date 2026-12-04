@@ -15,7 +15,8 @@ CREATE TABLE clientes (
     rfc_cliente     VARCHAR(20),
     telefono        VARCHAR(30),
     correo          VARCHAR(150),
-    tiene_descuento BOOLEAN DEFAULT FALSE,
+    tiene_descuento BOOLEAN NOT NULL DEFAULT FALSE,
+    eliminado       BOOLEAN NOT NULL DEFAULT FALSE,
     fecha_alta      TIMESTAMP DEFAULT NOW()
 );
 

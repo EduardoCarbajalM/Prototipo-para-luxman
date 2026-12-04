@@ -64,6 +64,9 @@ using (var alcance = aplicacion.Services.CreateScope())
 
         var catalogo = alcance.ServiceProvider.GetRequiredService<CatalogoImagenService>();
         catalogo.AsegurarInicializacion();
+
+        var solicitudes = alcance.ServiceProvider.GetRequiredService<SolicitudContactoService>();
+        solicitudes.AsegurarInicializacion();
     }
     catch (Exception errorMigracion)
     {

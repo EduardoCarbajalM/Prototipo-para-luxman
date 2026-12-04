@@ -20,7 +20,219 @@ namespace LuxmanErp.Services
                 ?? throw new InvalidOperationException("No se encontro la cadena de conexion en el appsettings.");
         }
 
-        // genera el siguiente folio consecutivo LUX-YYYY-NNN y registra automaticamente al cliente en la tabla clientes si no existe su correo
+        // sincroniza al arrancar todas las solicitudes activas previas hacia el directorio de clientes
+        public void AsegurarInicializacion()
+        {
+            using var conexion = new NpgsqlConnection(cadenaConexion);
+            conexion.Open();
+            AsegurarTabla(conexion);
+
+            var pendientesSincronizar = new List<(string Nombre, string? Empresa, string Correo, string Telefono, string? Sector)>();
+            using (var cmd = new NpgsqlCommand(@"
+                SELECT nombre, empresa, correo, telefono, sector
+                FROM solicitudes_contacto
+                WHERE NOT COALESCE(eliminada, FALSE)
+                ORDER BY id_solicitud ASC;", conexion))
+            {
+                using var lector = cmd.ExecuteReader();
+                while (lector.Read())
+                {
+                    pendientesSincronizar.Add((
+                        lector.IsDBNull(0) ? "" : lector.GetString(0),
+                        lector.IsDBNull(1) ? null : lector.GetString(1),
+                        lector.IsDBNull(2) ? "" : lector.GetString(2),
+                        lector.IsDBNull(3) ? "" : lector.GetString(3),
+                        lector.IsDBNull(4) ? null : lector.GetString(4)
+                    ));
+                }
+            }
+
+            foreach (var item in pendientesSincronizar)
+            {
+                if (string.IsNullOrWhiteSpace(item.Correo) && string.IsNullOrWhiteSpace(item.Nombre))
+                    continue;
+
+                string? sectorNorm = string.IsNullOrWhiteSpace(item.Sector)
+                    ? null
+                    : ClienteService.NormalizarSector(item.Sector);
+
+                SincronizarClienteDesdeSolicitud(
+                    conexion,
+                    item.Nombre.Trim(),
+                    string.IsNullOrWhiteSpace(item.Empresa) ? null : item.Empresa.Trim(),
+                    item.Correo.Trim(),
+                    item.Telefono.Trim(),
+                    sectorNorm ?? "Otro");
+            }
+        }
+
+        private static void SincronizarClienteDesdeSolicitud(
+            NpgsqlConnection conexion,
+            string nombreLimpio,
+            string? empresaLimpia,
+            string correoLimpio,
+            string telefonoLimpio,
+            string sectorCliente)
+        {
+            string nombreClienteAlta = !string.IsNullOrWhiteSpace(empresaLimpia)
+                ? empresaLimpia!
+                : nombreLimpio;
+
+            if (string.IsNullOrWhiteSpace(nombreClienteAlta))
+                return;
+
+            if (nombreClienteAlta.Length > 150)
+                nombreClienteAlta = nombreClienteAlta.Substring(0, 150);
+            if (telefonoLimpio.Length > 30)
+                telefonoLimpio = telefonoLimpio.Substring(0, 30);
+            if (correoLimpio.Length > 150)
+                correoLimpio = correoLimpio.Substring(0, 150);
+
+            try
+            {
+                // A) Si ya existe un cliente con el mismo nombre_cliente (activo o eliminado), reactiva y actualiza contacto
+                int? idPorNombre = null;
+                using (var cmdPorNombre = new NpgsqlCommand(@"
+                    SELECT id_cliente
+                    FROM clientes
+                    WHERE LOWER(TRIM(nombre_cliente)) = LOWER(TRIM(@nombre_cliente))
+                    ORDER BY COALESCE(eliminado, FALSE) ASC, id_cliente ASC
+                    LIMIT 1;", conexion))
+                {
+                    cmdPorNombre.Parameters.AddWithValue("nombre_cliente", nombreClienteAlta);
+                    object? resNombre = cmdPorNombre.ExecuteScalar();
+                    if (resNombre != null)
+                        idPorNombre = Convert.ToInt32(resNombre);
+                }
+
+                if (idPorNombre.HasValue)
+                {
+                    using var cmdReactivarNombre = new NpgsqlCommand(@"
+                        UPDATE clientes
+                        SET eliminado = FALSE,
+                            telefono = COALESCE(NULLIF(@telefono, ''), telefono),
+                            correo = COALESCE(NULLIF(@correo, ''), correo),
+                            sector = CASE WHEN @sector <> 'Otro' THEN @sector ELSE COALESCE(NULLIF(TRIM(sector), ''), 'Otro') END
+                        WHERE id_cliente = @id_cliente;", conexion);
+                    cmdReactivarNombre.Parameters.AddWithValue("telefono", telefonoLimpio);
+                    cmdReactivarNombre.Parameters.AddWithValue("correo", correoLimpio);
+                    cmdReactivarNombre.Parameters.AddWithValue("sector", sectorCliente);
+                    cmdReactivarNombre.Parameters.AddWithValue("id_cliente", idPorNombre.Value);
+                    cmdReactivarNombre.ExecuteNonQuery();
+                    return;
+                }
+
+                // B) Verificar si ya existe un registro en clientes con el mismo correo (insensible a mayusculas/minusculas)
+                int? idPorCorreo = null;
+                bool estabaEliminado = false;
+                if (!string.IsNullOrWhiteSpace(correoLimpio))
+                {
+                    using var cmdPorCorreo = new NpgsqlCommand(@"
+                        SELECT id_cliente, COALESCE(eliminado, FALSE)
+                        FROM clientes
+                        WHERE correo IS NOT NULL
+                          AND LOWER(TRIM(correo)) = LOWER(TRIM(@correo))
+                        ORDER BY COALESCE(eliminado, FALSE) ASC, id_cliente DESC
+                        LIMIT 1;", conexion);
+                    cmdPorCorreo.Parameters.AddWithValue("correo", correoLimpio);
+                    using var lectorCorreo = cmdPorCorreo.ExecuteReader();
+                    if (lectorCorreo.Read())
+                    {
+                        idPorCorreo = lectorCorreo.GetInt32(0);
+                        estabaEliminado = lectorCorreo.GetBoolean(1);
+                    }
+                }
+
+                if (idPorCorreo.HasValue)
+                {
+                    // Si estaba eliminado (soft-delete), reactivarlo y actualizar nombre_cliente, telefono y sector
+                    if (estabaEliminado)
+                    {
+                        using var cmdReactivarCorreo = new NpgsqlCommand(@"
+                            UPDATE clientes
+                            SET eliminado = FALSE,
+                                nombre_cliente = @nombre_cliente,
+                                telefono = @telefono,
+                                sector = @sector
+                            WHERE id_cliente = @id_cliente;", conexion);
+                        cmdReactivarCorreo.Parameters.AddWithValue("nombre_cliente", nombreClienteAlta);
+                        cmdReactivarCorreo.Parameters.AddWithValue("telefono", telefonoLimpio);
+                        cmdReactivarCorreo.Parameters.AddWithValue("sector", sectorCliente);
+                        cmdReactivarCorreo.Parameters.AddWithValue("id_cliente", idPorCorreo.Value);
+                        cmdReactivarCorreo.ExecuteNonQuery();
+                        return;
+                    }
+
+                    // Si esta activo pero no capturo una empresa distinta, no duplicar
+                    if (string.IsNullOrWhiteSpace(empresaLimpia))
+                    {
+                        using var cmdCompletar = new NpgsqlCommand(@"
+                            UPDATE clientes
+                            SET telefono = COALESCE(NULLIF(telefono, ''), @telefono),
+                                sector = CASE WHEN (sector IS NULL OR sector = 'Otro') AND @sector <> 'Otro' THEN @sector ELSE COALESCE(sector, 'Otro') END
+                            WHERE id_cliente = @id_cliente;", conexion);
+                        cmdCompletar.Parameters.AddWithValue("telefono", telefonoLimpio);
+                        cmdCompletar.Parameters.AddWithValue("sector", sectorCliente);
+                        cmdCompletar.Parameters.AddWithValue("id_cliente", idPorCorreo.Value);
+                        cmdCompletar.ExecuteNonQuery();
+                        return;
+                    }
+
+                    // Si capturo una nueva empresa distinta (ej. SANGRE FRIA con un correo de prueba ya usado):
+                    // si el registro anterior no tiene proyectos de venta activos, actualizar su nombre; si ya tiene proyectos bajo otra razon social, insertar la nueva empresa
+                    bool tieneProyectosPrevios;
+                    using (var cmdProy = new NpgsqlCommand(@"
+                        SELECT 1
+                        FROM proyectos_venta
+                        WHERE id_cliente = @id_cliente
+                          AND NOT COALESCE(eliminado, FALSE)
+                        LIMIT 1;", conexion))
+                    {
+                        cmdProy.Parameters.AddWithValue("id_cliente", idPorCorreo.Value);
+                        tieneProyectosPrevios = cmdProy.ExecuteScalar() != null;
+                    }
+
+                    if (!tieneProyectosPrevios)
+                    {
+                        using var cmdActualizarEmpresa = new NpgsqlCommand(@"
+                            UPDATE clientes
+                            SET eliminado = FALSE,
+                                nombre_cliente = @nombre_cliente,
+                                telefono = @telefono,
+                                sector = @sector
+                            WHERE id_cliente = @id_cliente;", conexion);
+                        cmdActualizarEmpresa.Parameters.AddWithValue("nombre_cliente", nombreClienteAlta);
+                        cmdActualizarEmpresa.Parameters.AddWithValue("telefono", telefonoLimpio);
+                        cmdActualizarEmpresa.Parameters.AddWithValue("sector", sectorCliente);
+                        cmdActualizarEmpresa.Parameters.AddWithValue("id_cliente", idPorCorreo.Value);
+                        cmdActualizarEmpresa.ExecuteNonQuery();
+                        return;
+                    }
+                }
+
+                // C) Si no existe (o es una nueva razon social independiente), insertar en clientes cumpliendo todas las columnas
+                const string sqlInsertarCliente = @"
+                    INSERT INTO clientes (
+                        nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, eliminado, fecha_alta
+                    )
+                    VALUES (
+                        @nombre_cliente, @sector, NULL, @telefono, @correo, FALSE, FALSE, NOW()
+                    );";
+
+                using var cmdInsertarCliente = new NpgsqlCommand(sqlInsertarCliente, conexion);
+                cmdInsertarCliente.Parameters.AddWithValue("nombre_cliente", nombreClienteAlta);
+                cmdInsertarCliente.Parameters.AddWithValue("sector", sectorCliente);
+                cmdInsertarCliente.Parameters.AddWithValue("telefono", string.IsNullOrWhiteSpace(telefonoLimpio) ? DBNull.Value : telefonoLimpio);
+                cmdInsertarCliente.Parameters.AddWithValue("correo", string.IsNullOrWhiteSpace(correoLimpio) ? DBNull.Value : correoLimpio);
+                cmdInsertarCliente.ExecuteNonQuery();
+            }
+            catch (Exception errorCliente)
+            {
+                Console.WriteLine($"[SolicitudContactoService] Error al insertar/reactivar cliente '{nombreClienteAlta}' ({correoLimpio}): {errorCliente}");
+            }
+        }
+
+        // genera el siguiente folio consecutivo LUX-YYYY-NNN y registra/reactiva automaticamente al cliente en la tabla clientes
         public (int IdSolicitud, string Folio) Guardar(SolicitudContactoDTO datos)
         {
             using var conexion = new NpgsqlConnection(cadenaConexion);
@@ -35,76 +247,52 @@ namespace LuxmanErp.Services
                 ? null
                 : ClienteService.NormalizarSector(datos.Sector);
             string sectorCliente = sectorNormalizado ?? "Otro";
-            string nombreClienteAlta = !string.IsNullOrWhiteSpace(empresaLimpia)
-                ? empresaLimpia!
-                : nombreLimpio;
 
             DateTime ahora = MemebretePdfService.AhoraMexico();
 
-            using var transaccion = conexion.BeginTransaction();
+            int idCreado;
+            string folioGenerado;
 
-            // 1. Alta automatica en directorio global de clientes si aun no existe ese correo (insensible a mayusculas/minusculas)
-            const string sqlExisteCliente = @"
-                SELECT 1
-                FROM clientes
-                WHERE correo IS NOT NULL
-                  AND LOWER(TRIM(correo)) = LOWER(TRIM(@correo))
-                LIMIT 1;";
-
-            bool existeCliente;
-            using (var cmdExisteCliente = new NpgsqlCommand(sqlExisteCliente, conexion, transaccion))
+            using (var transaccion = conexion.BeginTransaction())
             {
-                cmdExisteCliente.Parameters.AddWithValue("correo", correoLimpio);
-                existeCliente = cmdExisteCliente.ExecuteScalar() != null;
-            }
+                (_, folioGenerado) = ProyectoVentaService.ObtenerSiguienteFolioConsecutivoGlobal(
+                    conexion,
+                    ahora,
+                    transaccion);
 
-            if (!existeCliente)
-            {
-                const string sqlInsertarCliente = @"
-                    INSERT INTO clientes (
-                        nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta
+                using var comando = new NpgsqlCommand(@"
+                    INSERT INTO solicitudes_contacto (
+                        folio, nombre, empresa, correo, telefono, sector, tipo_equipo, mensaje,
+                        estado_solicitud, correo_cotizacion_enviado, atendida, fecha_creacion
                     )
                     VALUES (
-                        @nombre_cliente, @sector, NULL, @telefono, @correo, FALSE, NOW()
-                    );";
+                        @folio, @nombre, @empresa, @correo, @telefono, @sector, @tipo_equipo, @mensaje,
+                        'PENDIENTE', FALSE, FALSE, @fecha_creacion
+                    )
+                    RETURNING id_solicitud;", conexion, transaccion);
 
-                using var cmdInsertarCliente = new NpgsqlCommand(sqlInsertarCliente, conexion, transaccion);
-                cmdInsertarCliente.Parameters.AddWithValue("nombre_cliente", nombreClienteAlta);
-                cmdInsertarCliente.Parameters.AddWithValue("sector", sectorCliente);
-                cmdInsertarCliente.Parameters.AddWithValue("telefono", telefonoLimpio);
-                cmdInsertarCliente.Parameters.AddWithValue("correo", correoLimpio);
-                cmdInsertarCliente.ExecuteNonQuery();
+                comando.Parameters.AddWithValue("folio", folioGenerado);
+                comando.Parameters.AddWithValue("nombre", nombreLimpio);
+                comando.Parameters.AddWithValue("empresa", (object?)empresaLimpia ?? DBNull.Value);
+                comando.Parameters.AddWithValue("correo", correoLimpio);
+                comando.Parameters.AddWithValue("telefono", telefonoLimpio);
+                comando.Parameters.AddWithValue("sector", (object?)sectorNormalizado ?? DBNull.Value);
+                comando.Parameters.AddWithValue("tipo_equipo", (object?)datos.TipoEquipo?.Trim() ?? DBNull.Value);
+                comando.Parameters.AddWithValue("mensaje", (object?)datos.Mensaje?.Trim() ?? DBNull.Value);
+                comando.Parameters.AddWithValue("fecha_creacion", ahora);
+
+                idCreado = (int)comando.ExecuteScalar()!;
+                transaccion.Commit();
             }
 
-            // 2. Registro de la solicitud con folio consecutivo LUX-YYYY-NNN
-            var (_, folioGenerado) = ProyectoVentaService.ObtenerSiguienteFolioConsecutivoGlobal(
+            // Alta o reactivacion automatica en la tabla clientes (aislada con log en consola para nunca fallar en silencio)
+            SincronizarClienteDesdeSolicitud(
                 conexion,
-                ahora,
-                transaccion);
-
-            using var comando = new NpgsqlCommand(@"
-                INSERT INTO solicitudes_contacto (
-                    folio, nombre, empresa, correo, telefono, sector, tipo_equipo, mensaje,
-                    estado_solicitud, correo_cotizacion_enviado, atendida, fecha_creacion
-                )
-                VALUES (
-                    @folio, @nombre, @empresa, @correo, @telefono, @sector, @tipo_equipo, @mensaje,
-                    'PENDIENTE', FALSE, FALSE, @fecha_creacion
-                )
-                RETURNING id_solicitud;", conexion, transaccion);
-
-            comando.Parameters.AddWithValue("folio", folioGenerado);
-            comando.Parameters.AddWithValue("nombre", nombreLimpio);
-            comando.Parameters.AddWithValue("empresa", (object?)empresaLimpia ?? DBNull.Value);
-            comando.Parameters.AddWithValue("correo", correoLimpio);
-            comando.Parameters.AddWithValue("telefono", telefonoLimpio);
-            comando.Parameters.AddWithValue("sector", (object?)sectorNormalizado ?? DBNull.Value);
-            comando.Parameters.AddWithValue("tipo_equipo", (object?)datos.TipoEquipo?.Trim() ?? DBNull.Value);
-            comando.Parameters.AddWithValue("mensaje", (object?)datos.Mensaje?.Trim() ?? DBNull.Value);
-            comando.Parameters.AddWithValue("fecha_creacion", ahora);
-
-            int idCreado = (int)comando.ExecuteScalar()!;
-            transaccion.Commit();
+                nombreLimpio,
+                empresaLimpia,
+                correoLimpio,
+                telefonoLimpio,
+                sectorCliente);
 
             return (idCreado, folioGenerado);
         }

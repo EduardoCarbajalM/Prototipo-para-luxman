@@ -527,8 +527,9 @@ namespace LuxmanErp.Controllers
                     Folio = folio
                 });
             }
-            catch (Exception)
+            catch (Exception error)
             {
+                Console.WriteLine("[SolicitudContactoController] Error al guardar solicitud: " + error);
                 return StatusCode(500, "No se pudo guardar tu solicitud. Intenta de nuevo más tarde.");
             }
         }

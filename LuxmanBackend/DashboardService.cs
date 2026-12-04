@@ -104,7 +104,7 @@ namespace LuxmanErp.Services
             using (var cmdExtras = new NpgsqlCommand(@"
                 SELECT
                     (SELECT COUNT(*) FROM solicitudes_contacto WHERE NOT COALESCE(atendida, FALSE) AND NOT COALESCE(eliminada, FALSE)),
-                    (SELECT COUNT(*) FROM clientes);", conexion))
+                    (SELECT COUNT(*) FROM clientes WHERE NOT COALESCE(eliminado, FALSE));", conexion))
             {
                 using var lectorExtra = cmdExtras.ExecuteReader();
                 if (lectorExtra.Read())

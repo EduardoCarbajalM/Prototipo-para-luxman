@@ -91,7 +91,8 @@ namespace LuxmanErp.Services
                     rfc_cliente     VARCHAR(20),
                     telefono        VARCHAR(30),
                     correo          VARCHAR(150),
-                    tiene_descuento BOOLEAN DEFAULT FALSE,
+                    tiene_descuento BOOLEAN NOT NULL DEFAULT FALSE,
+                    eliminado       BOOLEAN NOT NULL DEFAULT FALSE,
                     fecha_alta      TIMESTAMP DEFAULT NOW()
                 );
 
@@ -99,9 +100,20 @@ namespace LuxmanErp.Services
                 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS rfc_cliente VARCHAR(20);
                 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS telefono VARCHAR(30);
                 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS correo VARCHAR(150);
+                ALTER TABLE clientes ADD COLUMN IF NOT EXISTS tiene_descuento BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE clientes ADD COLUMN IF NOT EXISTS eliminado BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE clientes ADD COLUMN IF NOT EXISTS fecha_alta TIMESTAMP DEFAULT NOW();
                 ALTER TABLE clientes ALTER COLUMN telefono TYPE VARCHAR(30);
 
                 UPDATE clientes SET sector = 'Otro' WHERE sector IS NULL OR TRIM(sector) = '';
+                UPDATE clientes SET tiene_descuento = FALSE WHERE tiene_descuento IS NULL;
+                UPDATE clientes SET eliminado = FALSE WHERE eliminado IS NULL;
+
+                SELECT setval(
+                    pg_get_serial_sequence('clientes', 'id_cliente'),
+                    GREATEST(COALESCE((SELECT MAX(id_cliente) FROM clientes), 1), 1),
+                    true
+                );
 
                 CREATE TABLE IF NOT EXISTS control_semillas (
                     clave          VARCHAR(80) PRIMARY KEY,
@@ -179,6 +191,7 @@ namespace LuxmanErp.Services
             using var comando = new NpgsqlCommand(@"
                 SELECT id_cliente, nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta
                 FROM clientes
+                WHERE NOT COALESCE(eliminado, FALSE)
                 ORDER BY nombre_cliente ASC;", conexion);
 
             using var lector = comando.ExecuteReader();
@@ -215,32 +228,31 @@ namespace LuxmanErp.Services
             conexion.Open();
             AsegurarTablaYSemilla(conexion);
 
-            // si el cliente ya existe por correo o por nombre, completa datos faltantes y lo devuelve sin duplicar
-            int? idExistente = null;
-            using (var buscar = new NpgsqlCommand(@"
+            // 1) Si ya existe un cliente con el mismo nombre_cliente, lo reactiva y completa datos faltantes sin duplicar
+            int? idPorNombre = null;
+            using (var buscarNombre = new NpgsqlCommand(@"
                 SELECT id_cliente FROM clientes
-                WHERE (@correo IS NOT NULL AND correo IS NOT NULL AND LOWER(TRIM(correo)) = LOWER(TRIM(@correo)))
-                   OR LOWER(TRIM(nombre_cliente)) = LOWER(@nombre_cliente)
-                ORDER BY CASE WHEN @correo IS NOT NULL AND correo IS NOT NULL AND LOWER(TRIM(correo)) = LOWER(TRIM(@correo)) THEN 0 ELSE 1 END, id_cliente ASC
+                WHERE LOWER(TRIM(nombre_cliente)) = LOWER(TRIM(@nombre_cliente))
+                ORDER BY COALESCE(eliminado, FALSE) ASC, id_cliente ASC
                 LIMIT 1;", conexion))
             {
-                buscar.Parameters.AddWithValue("nombre_cliente", nombreLimpio);
-                buscar.Parameters.AddWithValue("correo", (object?)correoLimpio ?? DBNull.Value);
-                object? enc = buscar.ExecuteScalar();
-                if (enc != null) idExistente = Convert.ToInt32(enc);
+                buscarNombre.Parameters.AddWithValue("nombre_cliente", nombreLimpio);
+                object? encNombre = buscarNombre.ExecuteScalar();
+                if (encNombre != null) idPorNombre = Convert.ToInt32(encNombre);
             }
 
-            if (idExistente != null)
+            if (idPorNombre != null)
             {
                 using var completar = new NpgsqlCommand(@"
                     UPDATE clientes
-                    SET sector = CASE WHEN (sector IS NULL OR sector = 'Otro') AND @sector <> 'Otro' THEN @sector ELSE COALESCE(sector, 'Otro') END,
+                    SET eliminado = FALSE,
+                        sector = CASE WHEN (sector IS NULL OR sector = 'Otro') AND @sector <> 'Otro' THEN @sector ELSE COALESCE(sector, 'Otro') END,
                         rfc_cliente = COALESCE(NULLIF(rfc_cliente, ''), @rfc_cliente),
                         telefono = COALESCE(NULLIF(telefono, ''), @telefono),
                         correo = COALESCE(NULLIF(correo, ''), @correo)
                     WHERE id_cliente = @id_cliente
                     RETURNING id_cliente, nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
-                completar.Parameters.AddWithValue("id_cliente", idExistente.Value);
+                completar.Parameters.AddWithValue("id_cliente", idPorNombre.Value);
                 completar.Parameters.AddWithValue("sector", sectorLimpio);
                 completar.Parameters.AddWithValue("rfc_cliente", (object?)rfcLimpio ?? DBNull.Value);
                 completar.Parameters.AddWithValue("telefono", (object?)telefonoLimpio ?? DBNull.Value);
@@ -251,9 +263,51 @@ namespace LuxmanErp.Services
                 return Mapear(lectorAct);
             }
 
+            // 2) Si existe un cliente eliminado (soft-delete) con el mismo correo, lo reactiva y actualiza sus datos
+            if (!string.IsNullOrWhiteSpace(correoLimpio))
+            {
+                int? idEliminadoCorreo = null;
+                using (var buscarCorreoEliminado = new NpgsqlCommand(@"
+                    SELECT id_cliente FROM clientes
+                    WHERE correo IS NOT NULL
+                      AND LOWER(TRIM(correo)) = LOWER(TRIM(@correo))
+                      AND COALESCE(eliminado, FALSE) = TRUE
+                    ORDER BY id_cliente DESC
+                    LIMIT 1;", conexion))
+                {
+                    buscarCorreoEliminado.Parameters.AddWithValue("correo", correoLimpio);
+                    object? encElim = buscarCorreoEliminado.ExecuteScalar();
+                    if (encElim != null) idEliminadoCorreo = Convert.ToInt32(encElim);
+                }
+
+                if (idEliminadoCorreo != null)
+                {
+                    using var reactivar = new NpgsqlCommand(@"
+                        UPDATE clientes
+                        SET eliminado = FALSE,
+                            nombre_cliente = @nombre_cliente,
+                            sector = @sector,
+                            rfc_cliente = COALESCE(@rfc_cliente, rfc_cliente),
+                            telefono = COALESCE(@telefono, telefono),
+                            correo = @correo
+                        WHERE id_cliente = @id_cliente
+                        RETURNING id_cliente, nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
+                    reactivar.Parameters.AddWithValue("id_cliente", idEliminadoCorreo.Value);
+                    reactivar.Parameters.AddWithValue("nombre_cliente", nombreLimpio);
+                    reactivar.Parameters.AddWithValue("sector", sectorLimpio);
+                    reactivar.Parameters.AddWithValue("rfc_cliente", (object?)rfcLimpio ?? DBNull.Value);
+                    reactivar.Parameters.AddWithValue("telefono", (object?)telefonoLimpio ?? DBNull.Value);
+                    reactivar.Parameters.AddWithValue("correo", correoLimpio);
+
+                    using var lectorReact = reactivar.ExecuteReader();
+                    lectorReact.Read();
+                    return Mapear(lectorReact);
+                }
+            }
+
             using var insertar = new NpgsqlCommand(@"
-                INSERT INTO clientes (nombre_cliente, sector, rfc_cliente, telefono, correo)
-                VALUES (@nombre_cliente, @sector, @rfc_cliente, @telefono, @correo)
+                INSERT INTO clientes (nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, eliminado, fecha_alta)
+                VALUES (@nombre_cliente, @sector, @rfc_cliente, @telefono, @correo, FALSE, FALSE, NOW())
                 RETURNING id_cliente, nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
 
             insertar.Parameters.AddWithValue("nombre_cliente", nombreLimpio);
@@ -313,53 +367,20 @@ namespace LuxmanErp.Services
             return lector.Read() ? Mapear(lector) : null;
         }
 
-        // desvincula cualquier referencia previa (id_cliente = NULL) antes de eliminar el cliente
+        // aplica borrado logico (eliminado = TRUE) para poder reactivar al cliente si vuelve a cotizar y sin romper historicos
         public bool Eliminar(int id_cliente)
         {
             using var conexion = new NpgsqlConnection(cadenaConexion);
             conexion.Open();
             AsegurarTablaYSemilla(conexion);
 
-            using var transaccion = conexion.BeginTransaction();
-
-            using (var desvincular = new NpgsqlCommand(@"
-                DO $$
-                BEGIN
-                    IF EXISTS (
-                        SELECT 1 FROM information_schema.columns
-                        WHERE table_name = 'calculos_tanques' AND column_name = 'id_cliente'
-                    ) THEN
-                        UPDATE calculos_tanques SET id_cliente = NULL WHERE id_cliente = " + id_cliente + @";
-                    END IF;
-
-                    IF EXISTS (
-                        SELECT 1 FROM information_schema.columns
-                        WHERE table_name = 'cotizaciones' AND column_name = 'id_cliente'
-                    ) THEN
-                        UPDATE cotizaciones SET id_cliente = NULL WHERE id_cliente = " + id_cliente + @";
-                    END IF;
-
-                    IF EXISTS (
-                        SELECT 1 FROM information_schema.columns
-                        WHERE table_name = 'proyectos_venta' AND column_name = 'id_cliente'
-                    ) THEN
-                        UPDATE proyectos_venta SET id_cliente = NULL WHERE id_cliente = " + id_cliente + @";
-                    END IF;
-                END $$;", conexion, transaccion))
-            {
-                desvincular.ExecuteNonQuery();
-            }
-
-            int filasEliminadas;
-            using (var eliminar = new NpgsqlCommand(
-                "DELETE FROM clientes WHERE id_cliente = @id_cliente;", conexion, transaccion))
-            {
-                eliminar.Parameters.AddWithValue("id_cliente", id_cliente);
-                filasEliminadas = eliminar.ExecuteNonQuery();
-            }
-
-            transaccion.Commit();
-            return filasEliminadas > 0;
+            using var eliminar = new NpgsqlCommand(@"
+                UPDATE clientes
+                SET eliminado = TRUE
+                WHERE id_cliente = @id_cliente
+                  AND NOT COALESCE(eliminado, FALSE);", conexion);
+            eliminar.Parameters.AddWithValue("id_cliente", id_cliente);
+            return eliminar.ExecuteNonQuery() > 0;
         }
 
         private static Cliente Mapear(NpgsqlDataReader lector)
