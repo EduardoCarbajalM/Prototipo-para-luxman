@@ -26,6 +26,7 @@ namespace LuxmanErp.Services
             using var conexion = new NpgsqlConnection(cadenaConexion);
             conexion.Open();
             AsegurarTabla(conexion);
+            ClienteService.AsegurarTablaYSemilla(conexion);
 
             var pendientesSincronizar = new List<(string Nombre, string? Empresa, string Correo, string Telefono, string? Sector)>();
             using (var cmd = new NpgsqlCommand(@"
@@ -81,16 +82,25 @@ namespace LuxmanErp.Services
             if (string.IsNullOrWhiteSpace(nombreClienteAlta))
                 return;
 
+            string nombreContactoAlta = !string.IsNullOrWhiteSpace(nombreLimpio)
+                ? nombreLimpio
+                : "Por definir";
+
             if (nombreClienteAlta.Length > 150)
                 nombreClienteAlta = nombreClienteAlta.Substring(0, 150);
+            if (nombreContactoAlta.Length > 200)
+                nombreContactoAlta = nombreContactoAlta.Substring(0, 200);
             if (telefonoLimpio.Length > 30)
                 telefonoLimpio = telefonoLimpio.Substring(0, 30);
             if (correoLimpio.Length > 150)
                 correoLimpio = correoLimpio.Substring(0, 150);
 
+            bool tieneContactoReal = !string.IsNullOrWhiteSpace(nombreContactoAlta)
+                && !string.Equals(nombreContactoAlta, "Por definir", StringComparison.OrdinalIgnoreCase);
+
             try
             {
-                // A) Si ya existe un cliente con el mismo nombre_cliente (activo o eliminado), reactiva y actualiza contacto
+                // A) Si ya existe un cliente con el mismo nombre_cliente (activo o eliminado), reactiva y actualiza nombre_contacto / contacto
                 int? idPorNombre = null;
                 using (var cmdPorNombre = new NpgsqlCommand(@"
                     SELECT id_cliente
@@ -110,10 +120,16 @@ namespace LuxmanErp.Services
                     using var cmdReactivarNombre = new NpgsqlCommand(@"
                         UPDATE clientes
                         SET eliminado = FALSE,
+                            nombre_contacto = CASE
+                                WHEN @tiene_contacto_real THEN @nombre_contacto
+                                ELSE COALESCE(NULLIF(TRIM(nombre_contacto), ''), 'Por definir')
+                            END,
                             telefono = COALESCE(NULLIF(@telefono, ''), telefono),
                             correo = COALESCE(NULLIF(@correo, ''), correo),
                             sector = CASE WHEN @sector <> 'Otro' THEN @sector ELSE COALESCE(NULLIF(TRIM(sector), ''), 'Otro') END
                         WHERE id_cliente = @id_cliente;", conexion);
+                    cmdReactivarNombre.Parameters.AddWithValue("tiene_contacto_real", tieneContactoReal);
+                    cmdReactivarNombre.Parameters.AddWithValue("nombre_contacto", nombreContactoAlta);
                     cmdReactivarNombre.Parameters.AddWithValue("telefono", telefonoLimpio);
                     cmdReactivarNombre.Parameters.AddWithValue("correo", correoLimpio);
                     cmdReactivarNombre.Parameters.AddWithValue("sector", sectorCliente);
@@ -145,17 +161,19 @@ namespace LuxmanErp.Services
 
                 if (idPorCorreo.HasValue)
                 {
-                    // Si estaba eliminado (soft-delete), reactivarlo y actualizar nombre_cliente, telefono y sector
+                    // Si estaba eliminado (soft-delete), reactivarlo y actualizar nombre_cliente, nombre_contacto, telefono y sector
                     if (estabaEliminado)
                     {
                         using var cmdReactivarCorreo = new NpgsqlCommand(@"
                             UPDATE clientes
                             SET eliminado = FALSE,
                                 nombre_cliente = @nombre_cliente,
+                                nombre_contacto = @nombre_contacto,
                                 telefono = @telefono,
                                 sector = @sector
                             WHERE id_cliente = @id_cliente;", conexion);
                         cmdReactivarCorreo.Parameters.AddWithValue("nombre_cliente", nombreClienteAlta);
+                        cmdReactivarCorreo.Parameters.AddWithValue("nombre_contacto", nombreContactoAlta);
                         cmdReactivarCorreo.Parameters.AddWithValue("telefono", telefonoLimpio);
                         cmdReactivarCorreo.Parameters.AddWithValue("sector", sectorCliente);
                         cmdReactivarCorreo.Parameters.AddWithValue("id_cliente", idPorCorreo.Value);
@@ -163,14 +181,21 @@ namespace LuxmanErp.Services
                         return;
                     }
 
-                    // Si esta activo pero no capturo una empresa distinta, no duplicar
+                    // Si esta activo pero no capturo una empresa distinta, no duplicar y completar datos de contacto
                     if (string.IsNullOrWhiteSpace(empresaLimpia))
                     {
                         using var cmdCompletar = new NpgsqlCommand(@"
                             UPDATE clientes
-                            SET telefono = COALESCE(NULLIF(telefono, ''), @telefono),
+                            SET nombre_contacto = CASE
+                                    WHEN @tiene_contacto_real AND (nombre_contacto IS NULL OR TRIM(nombre_contacto) = '' OR LOWER(TRIM(nombre_contacto)) = 'por definir')
+                                    THEN @nombre_contacto
+                                    ELSE COALESCE(NULLIF(TRIM(nombre_contacto), ''), 'Por definir')
+                                END,
+                                telefono = COALESCE(NULLIF(telefono, ''), @telefono),
                                 sector = CASE WHEN (sector IS NULL OR sector = 'Otro') AND @sector <> 'Otro' THEN @sector ELSE COALESCE(sector, 'Otro') END
                             WHERE id_cliente = @id_cliente;", conexion);
+                        cmdCompletar.Parameters.AddWithValue("tiene_contacto_real", tieneContactoReal);
+                        cmdCompletar.Parameters.AddWithValue("nombre_contacto", nombreContactoAlta);
                         cmdCompletar.Parameters.AddWithValue("telefono", telefonoLimpio);
                         cmdCompletar.Parameters.AddWithValue("sector", sectorCliente);
                         cmdCompletar.Parameters.AddWithValue("id_cliente", idPorCorreo.Value);
@@ -179,7 +204,7 @@ namespace LuxmanErp.Services
                     }
 
                     // Si capturo una nueva empresa distinta (ej. SANGRE FRIA con un correo de prueba ya usado):
-                    // si el registro anterior no tiene proyectos de venta activos, actualizar su nombre; si ya tiene proyectos bajo otra razon social, insertar la nueva empresa
+                    // si el registro anterior no tiene proyectos de venta activos, actualizar su nombre y contacto; si ya tiene proyectos bajo otra razon social, insertar la nueva empresa
                     bool tieneProyectosPrevios;
                     using (var cmdProy = new NpgsqlCommand(@"
                         SELECT 1
@@ -198,10 +223,12 @@ namespace LuxmanErp.Services
                             UPDATE clientes
                             SET eliminado = FALSE,
                                 nombre_cliente = @nombre_cliente,
+                                nombre_contacto = @nombre_contacto,
                                 telefono = @telefono,
                                 sector = @sector
                             WHERE id_cliente = @id_cliente;", conexion);
                         cmdActualizarEmpresa.Parameters.AddWithValue("nombre_cliente", nombreClienteAlta);
+                        cmdActualizarEmpresa.Parameters.AddWithValue("nombre_contacto", nombreContactoAlta);
                         cmdActualizarEmpresa.Parameters.AddWithValue("telefono", telefonoLimpio);
                         cmdActualizarEmpresa.Parameters.AddWithValue("sector", sectorCliente);
                         cmdActualizarEmpresa.Parameters.AddWithValue("id_cliente", idPorCorreo.Value);
@@ -210,17 +237,18 @@ namespace LuxmanErp.Services
                     }
                 }
 
-                // C) Si no existe (o es una nueva razon social independiente), insertar en clientes cumpliendo todas las columnas
+                // C) Si no existe (o es una nueva razon social independiente), insertar en clientes guardando nombre en nombre_contacto y empresa en nombre_cliente
                 const string sqlInsertarCliente = @"
                     INSERT INTO clientes (
-                        nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, eliminado, fecha_alta
+                        nombre_cliente, nombre_contacto, sector, rfc_cliente, telefono, correo, tiene_descuento, eliminado, fecha_alta
                     )
                     VALUES (
-                        @nombre_cliente, @sector, NULL, @telefono, @correo, FALSE, FALSE, NOW()
+                        @nombre_cliente, @nombre_contacto, @sector, NULL, @telefono, @correo, FALSE, FALSE, NOW()
                     );";
 
                 using var cmdInsertarCliente = new NpgsqlCommand(sqlInsertarCliente, conexion);
                 cmdInsertarCliente.Parameters.AddWithValue("nombre_cliente", nombreClienteAlta);
+                cmdInsertarCliente.Parameters.AddWithValue("nombre_contacto", nombreContactoAlta);
                 cmdInsertarCliente.Parameters.AddWithValue("sector", sectorCliente);
                 cmdInsertarCliente.Parameters.AddWithValue("telefono", string.IsNullOrWhiteSpace(telefonoLimpio) ? DBNull.Value : telefonoLimpio);
                 cmdInsertarCliente.Parameters.AddWithValue("correo", string.IsNullOrWhiteSpace(correoLimpio) ? DBNull.Value : correoLimpio);
@@ -535,6 +563,7 @@ namespace LuxmanErp.Services
             var clienteVinculado = clienteService.Crear(new ClienteRequestDTO
             {
                 NombreCliente = nombreCliente,
+                NombreContacto = string.IsNullOrWhiteSpace(solicitud.Nombre) ? null : solicitud.Nombre.Trim(),
                 Sector = sectorNormalizado,
                 Telefono = solicitud.Telefono,
                 Correo = solicitud.Correo

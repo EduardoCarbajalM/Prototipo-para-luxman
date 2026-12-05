@@ -12,6 +12,9 @@ namespace LuxmanErp.Models
         [JsonPropertyName("nombre_cliente")]
         public string NombreCliente { get; set; } = "";
 
+        [JsonPropertyName("nombre_contacto")]
+        public string NombreContacto { get; set; } = "Por definir";
+
         [JsonPropertyName("sector")]
         public string Sector { get; set; } = "Otro";
 
@@ -36,6 +39,9 @@ namespace LuxmanErp.Models
     {
         [JsonPropertyName("nombre_cliente")]
         public string? NombreCliente { get; set; }
+
+        [JsonPropertyName("nombre_contacto")]
+        public string? NombreContacto { get; set; }
 
         [JsonPropertyName("sector")]
         public string? Sector { get; set; }

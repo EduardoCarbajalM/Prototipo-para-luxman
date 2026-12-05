@@ -7,10 +7,11 @@ DROP TABLE IF EXISTS solicitudes_contacto;
 DROP TABLE IF EXISTS cotizaciones;
 DROP TABLE IF EXISTS clientes;
 
--- 1. tabla de clientes con sector industrial
+-- 1. tabla de clientes con sector industrial y persona de contacto
 CREATE TABLE clientes (
     id_cliente      SERIAL PRIMARY KEY,
     nombre_cliente  VARCHAR(150) NOT NULL,
+    nombre_contacto VARCHAR(200) DEFAULT 'Por definir',
     sector          VARCHAR(60) NOT NULL DEFAULT 'Otro',
     rfc_cliente     VARCHAR(20),
     telefono        VARCHAR(30),
@@ -155,17 +156,17 @@ CREATE INDEX idx_actas_entrega_proyecto ON actas_entrega(id_proyecto);
 -- =====================================================================
 -- CATALOGO INICIAL DE 10 CLIENTES MEXICANOS REALISTAS (ALTA 2025)
 -- =====================================================================
-INSERT INTO clientes (nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta) VALUES
-    ('Cosméticos Naturales Ideal SA de CV', 'Cosmética', 'CNI1405228H4', '55 5389 4120', 'compras@cosmeticosideal.com.mx', FALSE, '2025-01-06 09:00:00'),
-    ('Farbe SA de CV', 'Química', 'FAR081113K92', '55 5714 8830', 'ingenieria@farbemexico.com', FALSE, '2025-01-06 09:05:00'),
-    ('Lácteos del Norte SA de CV', 'Agroalimentaria', 'LNO010101ABC', '81 1234 5678', 'compras@lacteosdelnorte.com', TRUE, '2025-01-06 09:10:00'),
-    ('Laboratorios BioFarma del Bajío SA de CV', 'Farmacéutica', 'LBB160309M41', '477 718 9045', 'planta@biofarmabajio.mx', FALSE, '2025-01-08 10:00:00'),
-    ('Alimentos y Derivados La Huasteca SA de CV', 'Agroalimentaria', 'ADL120817P76', '444 824 6310', 'proyectos@lahuastecaalimentos.com', FALSE, '2025-01-12 11:00:00'),
-    ('Dermocosmética Botánica de Occidente SA de CV', 'Cosmética', 'DBO190225T18', '33 3615 7420', 'adquisiciones@dermobotanica.mx', FALSE, '2025-01-15 10:30:00'),
-    ('Especialidades Químicas Ecatepec SA de CV', 'Química', 'EQE110704R53', '55 5836 2291', 'gerencia.planta@equimecatepec.com.mx', FALSE, '2025-01-18 12:00:00'),
-    ('Ingeniería en Aguas Industriales del Centro SA de CV', 'Tratamiento de Aguas', 'IAI150930V69', '442 215 4870', 'operaciones@aguasdelcentro.mx', FALSE, '2025-01-22 09:30:00'),
-    ('Farmacéutica Sanitaria Metropolitana SA de CV', 'Farmacéutica', 'FSM130412J85', '55 5547 9302', 'mantenimiento@farmametropolitana.com', FALSE, '2025-02-03 14:00:00'),
-    ('Procesadora Agroindustrial de Puebla SA de CV', 'Agroalimentaria', 'PAP171019L34', '222 248 5190', 'compras@agropuebla.com.mx', FALSE, '2025-02-10 10:15:00');
+INSERT INTO clientes (nombre_cliente, nombre_contacto, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta) VALUES
+    ('Cosméticos Naturales Ideal SA de CV', 'Ing. Minerva Hernández', 'Cosmética', 'CNI1405228H4', '55 5389 4120', 'compras@cosmeticosideal.com.mx', FALSE, '2025-01-06 09:00:00'),
+    ('Farbe SA de CV', 'Por definir', 'Química', 'FAR081113K92', '55 5714 8830', 'ingenieria@farbemexico.com', FALSE, '2025-01-06 09:05:00'),
+    ('Lácteos del Norte SA de CV', 'Por definir', 'Agroalimentaria', 'LNO010101ABC', '81 1234 5678', 'compras@lacteosdelnorte.com', TRUE, '2025-01-06 09:10:00'),
+    ('Laboratorios BioFarma del Bajío SA de CV', 'Por definir', 'Farmacéutica', 'LBB160309M41', '477 718 9045', 'planta@biofarmabajio.mx', FALSE, '2025-01-08 10:00:00'),
+    ('Alimentos y Derivados La Huasteca SA de CV', 'Por definir', 'Agroalimentaria', 'ADL120817P76', '444 824 6310', 'proyectos@lahuastecaalimentos.com', FALSE, '2025-01-12 11:00:00'),
+    ('Dermocosmética Botánica de Occidente SA de CV', 'Por definir', 'Cosmética', 'DBO190225T18', '33 3615 7420', 'adquisiciones@dermobotanica.mx', FALSE, '2025-01-15 10:30:00'),
+    ('Especialidades Químicas Ecatepec SA de CV', 'Por definir', 'Química', 'EQE110704R53', '55 5836 2291', 'gerencia.planta@equimecatepec.com.mx', FALSE, '2025-01-18 12:00:00'),
+    ('Ingeniería en Aguas Industriales del Centro SA de CV', 'Por definir', 'Tratamiento de Aguas', 'IAI150930V69', '442 215 4870', 'operaciones@aguasdelcentro.mx', FALSE, '2025-01-22 09:30:00'),
+    ('Farmacéutica Sanitaria Metropolitana SA de CV', 'Por definir', 'Farmacéutica', 'FSM130412J85', '55 5547 9302', 'mantenimiento@farmametropolitana.com', FALSE, '2025-02-03 14:00:00'),
+    ('Procesadora Agroindustrial de Puebla SA de CV', 'Por definir', 'Agroalimentaria', 'PAP171019L34', '222 248 5190', 'compras@agropuebla.com.mx', FALSE, '2025-02-10 10:15:00');
 
 -- =====================================================================
 -- HISTORICO COMERCIAL 2025-2026 (40 PROYECTOS: 17 APROBADOS [42.5%], 19 RECHAZADOS, 4 COTIZADOS)

@@ -72,6 +72,14 @@ function formatearFechaHora(fechaIso) {
   return new Date(fechaIso).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+function obtenerAtencionDeCliente(clienteObj) {
+  const contacto = (clienteObj?.nombre_contacto || '').trim();
+  if (!contacto || contacto.toLowerCase() === 'por definir') {
+    return '';
+  }
+  return contacto;
+}
+
 function VisorPdf({ url, nombre }) {
   const [nivelZoom, setNivelZoom] = useState(1);
 
@@ -179,6 +187,7 @@ function VistaChat({ activa = true }) {
   const [errorModalCliente, setErrorModalCliente] = useState('');
   const [formNuevoCliente, setFormNuevoCliente] = useState({
     nombre_cliente: '',
+    nombre_contacto: '',
     sector: 'Agroalimentaria',
     correo: '',
     telefono: '',
@@ -237,6 +246,7 @@ function VistaChat({ activa = true }) {
   const abrirModalNuevoCliente = () => {
     setFormNuevoCliente({
       nombre_cliente: '',
+      nombre_contacto: '',
       sector: 'Agroalimentaria',
       correo: '',
       telefono: '',
@@ -252,6 +262,14 @@ function VistaChat({ activa = true }) {
       return;
     }
     setClienteSeleccionado(valor);
+    if (!valor) {
+      setAtencion('');
+    } else {
+      const encontrado = clientes.find(
+        (cl) => (cl.nombre_cliente || '').trim().toLowerCase() === valor.trim().toLowerCase()
+      );
+      setAtencion(obtenerAtencionDeCliente(encontrado));
+    }
     setAvisoDestinatario('');
   };
 
@@ -272,6 +290,7 @@ function VistaChat({ activa = true }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           nombre_cliente: nombreLimpio,
+          nombre_contacto: formNuevoCliente.nombre_contacto.trim() || 'Por definir',
           sector: formNuevoCliente.sector,
           correo: formNuevoCliente.correo.trim() || null,
           telefono: formNuevoCliente.telefono.trim() || null,
@@ -290,6 +309,7 @@ function VistaChat({ activa = true }) {
         );
       });
       setClienteSeleccionado(creado.nombre_cliente);
+      setAtencion(obtenerAtencionDeCliente(creado));
       setAvisoDestinatario('');
       setMostrarModalCliente(false);
     } catch (err) {
@@ -418,10 +438,10 @@ function VistaChat({ activa = true }) {
               id="mb-input-atencion"
               type="text"
               className="mb-destinatario-input"
-              maxLength={150}
+              maxLength={200}
               value={atencion}
               onChange={(evento) => setAtencion(evento.target.value)}
-              placeholder="Ej. Ing. Minerva Hernández"
+              placeholder="Nombre del cliente"
               disabled={enviando}
             />
           </div>
@@ -472,6 +492,20 @@ function VistaChat({ activa = true }) {
                   value={formNuevoCliente.nombre_cliente}
                   onChange={(e) =>
                     setFormNuevoCliente((prev) => ({ ...prev, nombre_cliente: e.target.value }))
+                  }
+                />
+              </div>
+
+              <div className="mb-modal-grupo">
+                <label className="mb-destinatario-label">Nombre del cliente (opcional)</label>
+                <input
+                  type="text"
+                  className="mb-destinatario-input"
+                  maxLength={200}
+                  placeholder="Nombre del cliente"
+                  value={formNuevoCliente.nombre_contacto}
+                  onChange={(e) =>
+                    setFormNuevoCliente((prev) => ({ ...prev, nombre_contacto: e.target.value }))
                   }
                 />
               </div>

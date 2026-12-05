@@ -26,10 +26,10 @@ namespace LuxmanErp.Services
             "Otro"
         };
 
-        private static readonly (string Nombre, string Sector)[] ClientesSemilla =
+        private static readonly (string Nombre, string Contacto, string Sector)[] ClientesSemilla =
         {
-            ("Cosméticos Naturales Ideal SA de CV", "Cosmética"),
-            ("Farbe SA de CV", "Química")
+            ("Cosméticos Naturales Ideal SA de CV", "Ing. Minerva Hernández", "Cosmética"),
+            ("Farbe SA de CV", "Por definir", "Química")
         };
 
         public ClienteService(IConfiguration configuracion)
@@ -80,13 +80,14 @@ namespace LuxmanErp.Services
             return "Otro";
         }
 
-        // asegura que la tabla clientes y la columna sector existan, y aplica la precarga inicial una sola vez
+        // asegura que la tabla clientes y las columnas nombre_contacto / sector existan, y aplica la precarga inicial una sola vez
         public static void AsegurarTablaYSemilla(NpgsqlConnection conexion)
         {
             using (var crear = new NpgsqlCommand(@"
                 CREATE TABLE IF NOT EXISTS clientes (
                     id_cliente      SERIAL PRIMARY KEY,
                     nombre_cliente  VARCHAR(150) NOT NULL,
+                    nombre_contacto VARCHAR(200) DEFAULT 'Por definir',
                     sector          VARCHAR(60) NOT NULL DEFAULT 'Otro',
                     rfc_cliente     VARCHAR(20),
                     telefono        VARCHAR(30),
@@ -96,6 +97,7 @@ namespace LuxmanErp.Services
                     fecha_alta      TIMESTAMP DEFAULT NOW()
                 );
 
+                ALTER TABLE clientes ADD COLUMN IF NOT EXISTS nombre_contacto VARCHAR(200) DEFAULT 'Por definir';
                 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS sector VARCHAR(60) DEFAULT 'Otro';
                 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS rfc_cliente VARCHAR(20);
                 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS telefono VARCHAR(30);
@@ -106,6 +108,7 @@ namespace LuxmanErp.Services
                 ALTER TABLE clientes ALTER COLUMN telefono TYPE VARCHAR(30);
 
                 UPDATE clientes SET sector = 'Otro' WHERE sector IS NULL OR TRIM(sector) = '';
+                UPDATE clientes SET nombre_contacto = 'Por definir' WHERE nombre_contacto IS NULL OR TRIM(nombre_contacto) = '';
                 UPDATE clientes SET tiene_descuento = FALSE WHERE tiene_descuento IS NULL;
                 UPDATE clientes SET eliminado = FALSE WHERE eliminado IS NULL;
 
@@ -132,16 +135,17 @@ namespace LuxmanErp.Services
 
             if (!semillaClientesAplicada)
             {
-                foreach (var (nombreSemilla, sectorSemilla) in ClientesSemilla)
+                foreach (var (nombreSemilla, contactoSemilla, sectorSemilla) in ClientesSemilla)
                 {
                     using var insertarSemilla = new NpgsqlCommand(@"
-                        INSERT INTO clientes (nombre_cliente, sector)
-                        SELECT @nombre_cliente, @sector
+                        INSERT INTO clientes (nombre_cliente, nombre_contacto, sector)
+                        SELECT @nombre_cliente, @nombre_contacto, @sector
                         WHERE NOT EXISTS (
                             SELECT 1 FROM clientes
                             WHERE LOWER(TRIM(nombre_cliente)) = LOWER(TRIM(@nombre_cliente))
                         );", conexion);
                     insertarSemilla.Parameters.AddWithValue("nombre_cliente", nombreSemilla);
+                    insertarSemilla.Parameters.AddWithValue("nombre_contacto", contactoSemilla);
                     insertarSemilla.Parameters.AddWithValue("sector", sectorSemilla);
                     insertarSemilla.ExecuteNonQuery();
                 }
@@ -178,6 +182,41 @@ namespace LuxmanErp.Services
                     ON CONFLICT (clave) DO NOTHING;", conexion);
                 actualizarSectores.ExecuteNonQuery();
             }
+
+            // asigna persona de contacto inicial en clientes semilla/existentes ('Ing. Minerva Hernandez' para Cosmeticos Naturales y 'Por definir' al resto vacio)
+            bool contactosSemillaAplicados;
+            using (var verificarContacto = new NpgsqlCommand(
+                "SELECT 1 FROM control_semillas WHERE clave = 'clientes_nombre_contacto_v1' LIMIT 1;", conexion))
+            {
+                contactosSemillaAplicados = verificarContacto.ExecuteScalar() != null;
+            }
+
+            if (!contactosSemillaAplicados)
+            {
+                using var actualizarContactos = new NpgsqlCommand(@"
+                    UPDATE clientes
+                    SET nombre_contacto = @contacto_minerva
+                    WHERE (
+                        LOWER(TRIM(nombre_cliente)) = LOWER('Cosméticos Naturales Ideal SA de CV')
+                        OR nombre_cliente ILIKE '%Cosméticos Naturales%'
+                        OR nombre_cliente ILIKE '%Cosmeticos Naturales%'
+                    )
+                      AND (
+                        nombre_contacto IS NULL
+                        OR TRIM(nombre_contacto) = ''
+                        OR LOWER(TRIM(nombre_contacto)) = 'por definir'
+                      );
+
+                    UPDATE clientes
+                    SET nombre_contacto = 'Por definir'
+                    WHERE nombre_contacto IS NULL OR TRIM(nombre_contacto) = '';
+
+                    INSERT INTO control_semillas (clave)
+                    VALUES ('clientes_nombre_contacto_v1')
+                    ON CONFLICT (clave) DO NOTHING;", conexion);
+                actualizarContactos.Parameters.AddWithValue("contacto_minerva", "Ing. Minerva Hernández");
+                actualizarContactos.ExecuteNonQuery();
+            }
         }
 
         public List<Cliente> Listar()
@@ -189,7 +228,15 @@ namespace LuxmanErp.Services
             AsegurarTablaYSemilla(conexion);
 
             using var comando = new NpgsqlCommand(@"
-                SELECT id_cliente, nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta
+                SELECT id_cliente,
+                       nombre_cliente,
+                       COALESCE(NULLIF(TRIM(nombre_contacto), ''), 'Por definir') AS nombre_contacto,
+                       sector,
+                       rfc_cliente,
+                       telefono,
+                       correo,
+                       tiene_descuento,
+                       fecha_alta
                 FROM clientes
                 WHERE NOT COALESCE(eliminado, FALSE)
                 ORDER BY nombre_cliente ASC;", conexion);
@@ -211,6 +258,16 @@ namespace LuxmanErp.Services
             string nombreLimpio = datos.NombreCliente.Trim();
             if (nombreLimpio.Length > 150)
                 throw new ArgumentException("El nombre del cliente no puede exceder 150 caracteres.");
+
+            string? contactoRecibido = string.IsNullOrWhiteSpace(datos.NombreContacto)
+                ? null
+                : datos.NombreContacto.Trim();
+            if (contactoRecibido != null && contactoRecibido.Length > 200)
+                throw new ArgumentException("El nombre de contacto no puede exceder 200 caracteres.");
+
+            bool tieneContactoExplicito = contactoRecibido != null
+                && !string.Equals(contactoRecibido, "Por definir", StringComparison.OrdinalIgnoreCase);
+            string contactoFinal = contactoRecibido ?? "Por definir";
 
             string sectorLimpio = NormalizarSector(datos.Sector);
             string? rfcLimpio = string.IsNullOrWhiteSpace(datos.RfcCliente) ? null : datos.RfcCliente.Trim().ToUpperInvariant();
@@ -246,13 +303,19 @@ namespace LuxmanErp.Services
                 using var completar = new NpgsqlCommand(@"
                     UPDATE clientes
                     SET eliminado = FALSE,
+                        nombre_contacto = CASE
+                            WHEN @tiene_contacto_explicito THEN @nombre_contacto
+                            ELSE COALESCE(NULLIF(TRIM(nombre_contacto), ''), 'Por definir')
+                        END,
                         sector = CASE WHEN (sector IS NULL OR sector = 'Otro') AND @sector <> 'Otro' THEN @sector ELSE COALESCE(sector, 'Otro') END,
                         rfc_cliente = COALESCE(NULLIF(rfc_cliente, ''), @rfc_cliente),
                         telefono = COALESCE(NULLIF(telefono, ''), @telefono),
                         correo = COALESCE(NULLIF(correo, ''), @correo)
                     WHERE id_cliente = @id_cliente
-                    RETURNING id_cliente, nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
+                    RETURNING id_cliente, nombre_cliente, COALESCE(NULLIF(TRIM(nombre_contacto), ''), 'Por definir'), sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
                 completar.Parameters.AddWithValue("id_cliente", idPorNombre.Value);
+                completar.Parameters.AddWithValue("tiene_contacto_explicito", tieneContactoExplicito);
+                completar.Parameters.AddWithValue("nombre_contacto", contactoFinal);
                 completar.Parameters.AddWithValue("sector", sectorLimpio);
                 completar.Parameters.AddWithValue("rfc_cliente", (object?)rfcLimpio ?? DBNull.Value);
                 completar.Parameters.AddWithValue("telefono", (object?)telefonoLimpio ?? DBNull.Value);
@@ -286,14 +349,16 @@ namespace LuxmanErp.Services
                         UPDATE clientes
                         SET eliminado = FALSE,
                             nombre_cliente = @nombre_cliente,
+                            nombre_contacto = @nombre_contacto,
                             sector = @sector,
                             rfc_cliente = COALESCE(@rfc_cliente, rfc_cliente),
                             telefono = COALESCE(@telefono, telefono),
                             correo = @correo
                         WHERE id_cliente = @id_cliente
-                        RETURNING id_cliente, nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
+                        RETURNING id_cliente, nombre_cliente, COALESCE(NULLIF(TRIM(nombre_contacto), ''), 'Por definir'), sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
                     reactivar.Parameters.AddWithValue("id_cliente", idEliminadoCorreo.Value);
                     reactivar.Parameters.AddWithValue("nombre_cliente", nombreLimpio);
+                    reactivar.Parameters.AddWithValue("nombre_contacto", contactoFinal);
                     reactivar.Parameters.AddWithValue("sector", sectorLimpio);
                     reactivar.Parameters.AddWithValue("rfc_cliente", (object?)rfcLimpio ?? DBNull.Value);
                     reactivar.Parameters.AddWithValue("telefono", (object?)telefonoLimpio ?? DBNull.Value);
@@ -306,11 +371,12 @@ namespace LuxmanErp.Services
             }
 
             using var insertar = new NpgsqlCommand(@"
-                INSERT INTO clientes (nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, eliminado, fecha_alta)
-                VALUES (@nombre_cliente, @sector, @rfc_cliente, @telefono, @correo, FALSE, FALSE, NOW())
-                RETURNING id_cliente, nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
+                INSERT INTO clientes (nombre_cliente, nombre_contacto, sector, rfc_cliente, telefono, correo, tiene_descuento, eliminado, fecha_alta)
+                VALUES (@nombre_cliente, @nombre_contacto, @sector, @rfc_cliente, @telefono, @correo, FALSE, FALSE, NOW())
+                RETURNING id_cliente, nombre_cliente, COALESCE(NULLIF(TRIM(nombre_contacto), ''), 'Por definir'), sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
 
             insertar.Parameters.AddWithValue("nombre_cliente", nombreLimpio);
+            insertar.Parameters.AddWithValue("nombre_contacto", contactoFinal);
             insertar.Parameters.AddWithValue("sector", sectorLimpio);
             insertar.Parameters.AddWithValue("rfc_cliente", (object?)rfcLimpio ?? DBNull.Value);
             insertar.Parameters.AddWithValue("telefono", (object?)telefonoLimpio ?? DBNull.Value);
@@ -329,6 +395,12 @@ namespace LuxmanErp.Services
             string nombreLimpio = datos.NombreCliente.Trim();
             if (nombreLimpio.Length > 150)
                 throw new ArgumentException("El nombre del cliente no puede exceder 150 caracteres.");
+
+            string contactoFinal = string.IsNullOrWhiteSpace(datos.NombreContacto)
+                ? "Por definir"
+                : datos.NombreContacto.Trim();
+            if (contactoFinal.Length > 200)
+                throw new ArgumentException("El nombre de contacto no puede exceder 200 caracteres.");
 
             string sectorLimpio = NormalizarSector(datos.Sector);
             string? rfcLimpio = string.IsNullOrWhiteSpace(datos.RfcCliente) ? null : datos.RfcCliente.Trim().ToUpperInvariant();
@@ -349,15 +421,17 @@ namespace LuxmanErp.Services
             using var actualizar = new NpgsqlCommand(@"
                 UPDATE clientes
                 SET nombre_cliente = @nombre_cliente,
+                    nombre_contacto = @nombre_contacto,
                     sector = @sector,
                     rfc_cliente = @rfc_cliente,
                     telefono = @telefono,
                     correo = @correo
                 WHERE id_cliente = @id_cliente
-                RETURNING id_cliente, nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
+                RETURNING id_cliente, nombre_cliente, COALESCE(NULLIF(TRIM(nombre_contacto), ''), 'Por definir'), sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta;", conexion);
 
             actualizar.Parameters.AddWithValue("id_cliente", id_cliente);
             actualizar.Parameters.AddWithValue("nombre_cliente", nombreLimpio);
+            actualizar.Parameters.AddWithValue("nombre_contacto", contactoFinal);
             actualizar.Parameters.AddWithValue("sector", sectorLimpio);
             actualizar.Parameters.AddWithValue("rfc_cliente", (object?)rfcLimpio ?? DBNull.Value);
             actualizar.Parameters.AddWithValue("telefono", (object?)telefonoLimpio ?? DBNull.Value);
@@ -389,12 +463,15 @@ namespace LuxmanErp.Services
             {
                 IdCliente = lector.GetInt32(0),
                 NombreCliente = lector.GetString(1),
-                Sector = lector.IsDBNull(2) ? "Otro" : lector.GetString(2),
-                RfcCliente = lector.IsDBNull(3) ? null : lector.GetString(3),
-                Telefono = lector.IsDBNull(4) ? null : lector.GetString(4),
-                Correo = lector.IsDBNull(5) ? null : lector.GetString(5),
-                TieneDescuento = !lector.IsDBNull(6) && lector.GetBoolean(6),
-                FechaAlta = lector.IsDBNull(7) ? DateTime.Now : lector.GetDateTime(7)
+                NombreContacto = lector.IsDBNull(2) || string.IsNullOrWhiteSpace(lector.GetString(2))
+                    ? "Por definir"
+                    : lector.GetString(2),
+                Sector = lector.IsDBNull(3) ? "Otro" : lector.GetString(3),
+                RfcCliente = lector.IsDBNull(4) ? null : lector.GetString(4),
+                Telefono = lector.IsDBNull(5) ? null : lector.GetString(5),
+                Correo = lector.IsDBNull(6) ? null : lector.GetString(6),
+                TieneDescuento = !lector.IsDBNull(7) && lector.GetBoolean(7),
+                FechaAlta = lector.IsDBNull(8) ? DateTime.Now : lector.GetDateTime(8)
             };
         }
     }

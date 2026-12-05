@@ -37,6 +37,7 @@ function DirectorioClientes() {
   const [guardando, setGuardando] = useState(false);
   const [formCliente, setFormCliente] = useState({
     nombre_cliente: '',
+    nombre_contacto: '',
     sector: 'Agroalimentaria',
     rfc_cliente: '',
     telefono: '',
@@ -77,6 +78,7 @@ function DirectorioClientes() {
     setModoEditor('nuevo');
     setFormCliente({
       nombre_cliente: '',
+      nombre_contacto: '',
       sector: 'Agroalimentaria',
       rfc_cliente: '',
       telefono: '',
@@ -86,9 +88,12 @@ function DirectorioClientes() {
   };
 
   const abrirEdicion = (cl) => {
+    const contactoActual = (cl.nombre_contacto || '').trim();
     setModoEditor(cl.id_cliente);
     setFormCliente({
       nombre_cliente: cl.nombre_cliente || '',
+      nombre_contacto:
+        contactoActual && contactoActual.toLowerCase() !== 'por definir' ? contactoActual : '',
       sector: cl.sector || 'Otro',
       rfc_cliente: cl.rfc_cliente || '',
       telefono: cl.telefono || '',
@@ -100,7 +105,7 @@ function DirectorioClientes() {
   const guardarCliente = async (evento) => {
     evento.preventDefault();
     if (!formCliente.nombre_cliente.trim()) {
-      setError('El nombre del cliente es obligatorio.');
+      setError('El nombre o razón social del cliente es obligatorio.');
       return;
     }
 
@@ -118,6 +123,7 @@ function DirectorioClientes() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           nombre_cliente: formCliente.nombre_cliente.trim(),
+          nombre_contacto: formCliente.nombre_contacto.trim() || 'Por definir',
           sector: formCliente.sector,
           rfc_cliente: formCliente.rfc_cliente.trim() || null,
           telefono: formCliente.telefono.trim() || null,
@@ -162,6 +168,7 @@ function DirectorioClientes() {
     const cumpleBusqueda =
       !termino ||
       (cl.nombre_cliente || '').toLowerCase().includes(termino) ||
+      (cl.nombre_contacto || '').toLowerCase().includes(termino) ||
       (cl.rfc_cliente || '').toLowerCase().includes(termino) ||
       (cl.correo || '').toLowerCase().includes(termino);
     return cumpleSector && cumpleBusqueda;
@@ -213,7 +220,7 @@ function DirectorioClientes() {
               {modoEditor === 'nuevo' ? 'Registrar Nuevo Cliente' : 'Editar Datos del Cliente'}
             </h6>
             <div className="row g-3">
-              <div className="col-md-5">
+              <div className="col-md-4">
                 <label className="form-label fw-semibold small mb-1">Nombre / Razón social *</label>
                 <input
                   type="text"
@@ -227,7 +234,21 @@ function DirectorioClientes() {
                 />
               </div>
 
-              <div className="col-md-3">
+              <div className="col-md-4">
+                <label className="form-label fw-semibold small mb-1">Nombre del cliente</label>
+                <input
+                  type="text"
+                  maxLength={200}
+                  className="form-control form-control-sm"
+                  placeholder="Por definir"
+                  value={formCliente.nombre_contacto}
+                  onChange={(e) =>
+                    setFormCliente((prev) => ({ ...prev, nombre_contacto: e.target.value }))
+                  }
+                />
+              </div>
+
+              <div className="col-md-4">
                 <label className="form-label fw-semibold small mb-1">Sector industrial</label>
                 <select
                   className="form-select form-select-sm"
@@ -242,7 +263,7 @@ function DirectorioClientes() {
                 </select>
               </div>
 
-              <div className="col-md-4">
+              <div className="col-md-3">
                 <label className="form-label fw-semibold small mb-1">RFC</label>
                 <input
                   type="text"
@@ -259,7 +280,7 @@ function DirectorioClientes() {
                 />
               </div>
 
-              <div className="col-md-4">
+              <div className="col-md-3">
                 <label className="form-label fw-semibold small mb-1">Teléfono</label>
                 <input
                   type="text"
@@ -271,7 +292,7 @@ function DirectorioClientes() {
                 />
               </div>
 
-              <div className="col-md-5">
+              <div className="col-md-3">
                 <label className="form-label fw-semibold small mb-1">Correo electrónico</label>
                 <input
                   type="email"
@@ -326,7 +347,7 @@ function DirectorioClientes() {
           <input
             type="text"
             className="form-control"
-            placeholder="Buscar por empresa, RFC o correo..."
+            placeholder="Buscar por empresa, nombre del cliente, RFC o correo..."
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
           />
@@ -340,6 +361,7 @@ function DirectorioClientes() {
               <tr>
                 <th>#</th>
                 <th>Cliente / Razón Social</th>
+                <th>Nombre del cliente</th>
                 <th>Sector</th>
                 <th>RFC</th>
                 <th>Contacto</th>
@@ -349,7 +371,7 @@ function DirectorioClientes() {
             <tbody>
               {cargando && (
                 <tr>
-                  <td colSpan="6" className="text-center text-secondary py-4">
+                  <td colSpan="7" className="text-center text-secondary py-4">
                     <Loader2 size={18} className="mb-spinner me-2" />
                     Cargando clientes...
                   </td>
@@ -357,51 +379,58 @@ function DirectorioClientes() {
               )}
 
               {!cargando &&
-                clientesFiltrados.map((cl, idx) => (
-                  <tr key={cl.id_cliente}>
-                    <td>{idx + 1}</td>
-                    <td className="fw-semibold text-dark">{cl.nombre_cliente}</td>
-                    <td>
-                      <span className="badge text-bg-light border text-dark">
-                        {cl.sector || 'Otro'}
-                      </span>
-                    </td>
-                    <td className="font-monospace">{cl.rfc_cliente || '—'}</td>
-                    <td>
-                      {cl.correo && (
-                        <a href={`mailto:${cl.correo}`} className="d-block text-break">
-                          {cl.correo}
-                        </a>
-                      )}
-                      {cl.telefono && <a href={`tel:${cl.telefono}`}>{cl.telefono}</a>}
-                      {!cl.correo && !cl.telefono && <span className="text-secondary">—</span>}
-                    </td>
-                    <td className="text-end text-nowrap">
-                      <div className="d-inline-flex gap-1">
-                        <button
-                          type="button"
-                          onClick={() => abrirEdicion(cl)}
-                          className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1"
-                        >
-                          <Settings2 size={14} />
-                          <span>Editar</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => eliminarCliente(cl)}
-                          className="btn btn-outline-danger btn-sm"
-                          title="Eliminar cliente"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                clientesFiltrados.map((cl, idx) => {
+                  const textoContacto = (cl.nombre_contacto || '').trim() || 'Por definir';
+                  const esPorDefinir = textoContacto.toLowerCase() === 'por definir';
+                  return (
+                    <tr key={cl.id_cliente}>
+                      <td>{idx + 1}</td>
+                      <td className="fw-semibold text-dark">{cl.nombre_cliente}</td>
+                      <td className={esPorDefinir ? 'text-secondary' : 'text-dark'}>
+                        {textoContacto}
+                      </td>
+                      <td>
+                        <span className="badge text-bg-light border text-dark">
+                          {cl.sector || 'Otro'}
+                        </span>
+                      </td>
+                      <td className="font-monospace">{cl.rfc_cliente || '—'}</td>
+                      <td>
+                        {cl.correo && (
+                          <a href={`mailto:${cl.correo}`} className="d-block text-break">
+                            {cl.correo}
+                          </a>
+                        )}
+                        {cl.telefono && <a href={`tel:${cl.telefono}`}>{cl.telefono}</a>}
+                        {!cl.correo && !cl.telefono && <span className="text-secondary">—</span>}
+                      </td>
+                      <td className="text-end text-nowrap">
+                        <div className="d-inline-flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() => abrirEdicion(cl)}
+                            className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1"
+                          >
+                            <Settings2 size={14} />
+                            <span>Editar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => eliminarCliente(cl)}
+                            className="btn btn-outline-danger btn-sm"
+                            title="Eliminar cliente"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
 
               {!cargando && clientesFiltrados.length === 0 && (
                 <tr>
-                  <td colSpan="6" className="text-center text-secondary py-4">
+                  <td colSpan="7" className="text-center text-secondary py-4">
                     No hay clientes registrados con esos filtros.
                   </td>
                 </tr>

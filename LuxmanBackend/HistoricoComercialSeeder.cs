@@ -177,11 +177,16 @@ namespace LuxmanErp.Services
                 }
                 else
                 {
+                    string contactoInicial = cl.Nombre.Contains("Cosméticos Naturales", StringComparison.OrdinalIgnoreCase)
+                        ? "Ing. Minerva Hernández"
+                        : "Por definir";
+
                     using var cmdInsertar = new NpgsqlCommand(@"
-                        INSERT INTO clientes (nombre_cliente, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta)
-                        VALUES (@nombre, @sector, @rfc, @telefono, @correo, @descuento, '2025-01-08 09:00:00')
+                        INSERT INTO clientes (nombre_cliente, nombre_contacto, sector, rfc_cliente, telefono, correo, tiene_descuento, fecha_alta)
+                        VALUES (@nombre, @nombre_contacto, @sector, @rfc, @telefono, @correo, @descuento, '2025-01-08 09:00:00')
                         RETURNING id_cliente;", conexion, transaccion);
                     cmdInsertar.Parameters.AddWithValue("nombre", cl.Nombre);
+                    cmdInsertar.Parameters.AddWithValue("nombre_contacto", contactoInicial);
                     cmdInsertar.Parameters.AddWithValue("sector", cl.Sector);
                     cmdInsertar.Parameters.AddWithValue("rfc", cl.Rfc);
                     cmdInsertar.Parameters.AddWithValue("telefono", cl.Telefono);
